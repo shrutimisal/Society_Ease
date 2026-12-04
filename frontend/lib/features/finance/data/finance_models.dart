@@ -1,0 +1,411 @@
+class FinanceFlat {
+  const FinanceFlat({
+    required this.id,
+    required this.societyId,
+    required this.wing,
+    required this.flatNumber,
+    required this.isOccupied,
+    this.floor,
+    this.areaSqFt,
+    this.flatType,
+    this.parkingNumber,
+    this.maintenanceRateOverride,
+    this.parkingChargeOverride,
+  });
+
+  final String id;
+  final String societyId;
+  final String wing;
+  final String flatNumber;
+  final int? floor;
+  final double? areaSqFt;
+  final String? flatType;
+  final String? parkingNumber;
+  final bool isOccupied;
+  final double? maintenanceRateOverride;
+  final double? parkingChargeOverride;
+
+  bool get hasParking => parkingNumber != null && parkingNumber!.isNotEmpty;
+
+  factory FinanceFlat.fromJson(Map<String, dynamic> json) => FinanceFlat(
+    id: _string(json, 'id'),
+    societyId: _string(json, 'societyId'),
+    wing: _string(json, 'wing'),
+    flatNumber: _string(json, 'flatNumber'),
+    floor: _optionalInt(json['floor']),
+    areaSqFt: _optionalNumber(json['areaSqFt']),
+    flatType: _optionalString(json['flatType']),
+    parkingNumber: _optionalString(json['parkingNumber']),
+    isOccupied: json['isOccupied'] == true,
+    maintenanceRateOverride: _optionalNumber(json['maintenanceRateOverride']),
+    parkingChargeOverride: _optionalNumber(json['parkingChargeOverride']),
+  );
+}
+
+class FinanceBill {
+  const FinanceBill({
+    required this.id,
+    required this.societyId,
+    required this.flatId,
+    required this.billNumber,
+    required this.billingMonth,
+    required this.billingYear,
+    required this.charges,
+    required this.totalAmount,
+    required this.dueDate,
+    required this.status,
+    this.areaSqFt,
+    this.appliedRates = const {},
+    this.flatNumber,
+  });
+
+  final String id;
+  final String societyId;
+  final String flatId;
+  final String? flatNumber;
+  final String billNumber;
+  final int billingMonth;
+  final int billingYear;
+  final Map<String, double> charges;
+  final double totalAmount;
+  final DateTime dueDate;
+  final String status;
+  final double? areaSqFt;
+  final Map<String, double> appliedRates;
+
+  double get parkingAmount => charges['parking'] ?? 0;
+  double get maintenanceAmount => totalAmount - parkingAmount;
+  String get billingPeriod => '${_monthName(billingMonth)} $billingYear';
+
+  factory FinanceBill.fromJson(Map<String, dynamic> json) {
+    final flatValue = json['flat'];
+    final flat = flatValue == null ? null : _object(flatValue, 'flat');
+    final breakdown = _object(json['chargeBreakdown'], 'chargeBreakdown');
+    final snapshot = json['billingCalculationSnapshot'] == null
+        ? const <String, dynamic>{}
+        : _object(
+            json['billingCalculationSnapshot'],
+            'billingCalculationSnapshot',
+          );
+    final rateValues = snapshot['rates'] == null
+        ? const <String, dynamic>{}
+        : _object(snapshot['rates'], 'billingCalculationSnapshot.rates');
+    return FinanceBill(
+      id: _string(json, 'id'),
+      societyId: _string(json, 'societyId'),
+      flatId: _string(json, 'flatId'),
+      flatNumber: flat == null ? null : _optionalString(flat['flatNumber']),
+      billNumber: _string(json, 'billNumber'),
+      billingMonth: _int(json['billingMonth'], 'billingMonth'),
+      billingYear: _int(json['billingYear'], 'billingYear'),
+      charges: {
+        for (final entry in breakdown.entries)
+          entry.key: _number(entry.value, 'chargeBreakdown.${entry.key}'),
+      },
+      totalAmount: _number(json['totalAmount'], 'totalAmount'),
+      dueDate: _date(json['dueDate'], 'dueDate'),
+      status: _string(json, 'status'),
+      areaSqFt: _optionalNumber(snapshot['areaSqFt']),
+      appliedRates: {
+        for (final entry in rateValues.entries)
+          entry.key: _number(
+            entry.value,
+            'billingCalculationSnapshot.rates.${entry.key}',
+          ),
+      },
+    );
+  }
+}
+
+class FinancePayment {
+  const FinancePayment({
+    required this.id,
+    required this.societyId,
+    required this.flatId,
+    required this.billId,
+    required this.paymentMethod,
+    required this.amount,
+    required this.status,
+    required this.createdAt,
+    this.flatNumber,
+    this.wing,
+    this.billNumber,
+    this.billingMonth,
+    this.billingYear,
+    this.offlineMode,
+    this.transactionReference,
+    this.verificationDate,
+    this.rejectionReason,
+  });
+
+  final String id;
+  final String societyId;
+  final String flatId;
+  final String billId;
+  final String? flatNumber;
+  final String? wing;
+  final String? billNumber;
+  final int? billingMonth;
+  final int? billingYear;
+  final String paymentMethod;
+  final String? offlineMode;
+  final double amount;
+  final String? transactionReference;
+  final String status;
+  final DateTime createdAt;
+  final DateTime? verificationDate;
+  final String? rejectionReason;
+
+  factory FinancePayment.fromJson(Map<String, dynamic> json) {
+    final verification = _object(json['verification'], 'verification');
+    return FinancePayment(
+      id: _string(json, 'id'),
+      societyId: _string(json, 'societyId'),
+      flatId: _string(json, 'flatId'),
+      billId: _string(json, 'billId'),
+      flatNumber: _optionalString(json['flatNumber']),
+      wing: _optionalString(json['wing']),
+      billNumber: _optionalString(json['billNumber']),
+      billingMonth: _optionalInt(json['billingMonth']),
+      billingYear: _optionalInt(json['billingYear']),
+      paymentMethod: _string(json, 'paymentMethod'),
+      offlineMode: _optionalString(json['offlineMode']),
+      amount: _number(json['amount'], 'amount'),
+      transactionReference: _optionalString(json['transactionReference']),
+      status: _string(json, 'status'),
+      createdAt: _date(json['createdAt'], 'createdAt'),
+      verificationDate: _optionalDate(verification['verificationDate']),
+      rejectionReason: _optionalString(verification['rejectionReason']),
+    );
+  }
+}
+
+class FinanceReceipt {
+  const FinanceReceipt({
+    required this.id,
+    required this.societyId,
+    required this.flatId,
+    required this.billId,
+    required this.paymentId,
+    required this.chargeType,
+    required this.receiptNumber,
+    required this.amountReceived,
+    required this.issuedAt,
+    this.paymentDate,
+  });
+
+  final String id;
+  final String societyId;
+  final String flatId;
+  final String billId;
+  final String paymentId;
+  final String chargeType;
+  final String receiptNumber;
+  final double amountReceived;
+  final DateTime issuedAt;
+  final DateTime? paymentDate;
+
+  factory FinanceReceipt.fromJson(Map<String, dynamic> json) => FinanceReceipt(
+    id: _string(json, 'id'),
+    societyId: _string(json, 'societyId'),
+    flatId: _string(json, 'flatId'),
+    billId: _string(json, 'billId'),
+    paymentId: _string(json, 'paymentId'),
+    chargeType: _string(json, 'chargeType'),
+    receiptNumber: _string(json, 'receiptNumber'),
+    amountReceived: _number(json['amountReceived'], 'amountReceived'),
+    paymentDate: _optionalDate(json['paymentDate']),
+    issuedAt: _date(json['issuedAt'], 'issuedAt'),
+  );
+}
+
+class MaintenanceConfig {
+  const MaintenanceConfig({
+    required this.maintenancePerSqFt,
+    required this.parkingPerSlot,
+    required this.waterPerSqFt,
+    required this.sinkingFundPerSqFt,
+    required this.repairFundPerSqFt,
+    required this.otherPerFlat,
+    required this.dueDay,
+  });
+
+  final double maintenancePerSqFt;
+  final double parkingPerSlot;
+  final double waterPerSqFt;
+  final double sinkingFundPerSqFt;
+  final double repairFundPerSqFt;
+  final double otherPerFlat;
+  final int dueDay;
+
+  factory MaintenanceConfig.fromJson(Map<String, dynamic> json) =>
+      MaintenanceConfig(
+        maintenancePerSqFt: _number(
+          json['maintenancePerSqFt'],
+          'maintenancePerSqFt',
+        ),
+        parkingPerSlot: _number(json['parkingPerSlot'], 'parkingPerSlot'),
+        waterPerSqFt: _number(json['waterPerSqFt'], 'waterPerSqFt'),
+        sinkingFundPerSqFt: _number(
+          json['sinkingFundPerSqFt'],
+          'sinkingFundPerSqFt',
+        ),
+        repairFundPerSqFt: _number(
+          json['repairFundPerSqFt'],
+          'repairFundPerSqFt',
+        ),
+        otherPerFlat: _number(json['otherPerFlat'], 'otherPerFlat'),
+        dueDay: _int(json['dueDay'], 'dueDay'),
+      );
+}
+
+class FinanceDashboard {
+  const FinanceDashboard({
+    required this.role,
+    required this.flatCount,
+    required this.billCount,
+    required this.billedAmount,
+    required this.outstandingAmount,
+    required this.overdueCount,
+    required this.overdueAmount,
+    required this.collectedAmount,
+    required this.pendingVerificationCount,
+    required this.pendingVerificationAmount,
+    this.flatId,
+    this.recentBills = const [],
+    this.recentPayments = const [],
+  });
+
+  final String role;
+  final String? flatId;
+  final int flatCount;
+  final int billCount;
+  final double billedAmount;
+  final double outstandingAmount;
+  final int overdueCount;
+  final double overdueAmount;
+  final double collectedAmount;
+  final int pendingVerificationCount;
+  final double pendingVerificationAmount;
+  final List<FinanceBill> recentBills;
+  final List<FinancePayment> recentPayments;
+
+  factory FinanceDashboard.fromJson(Map<String, dynamic> json) {
+    final flats = _optionalObject(json['flats']);
+    final bills = _optionalObject(json['bills']);
+    final collections = _optionalObject(json['collections']);
+    final pending = json['pendingPaymentVerifications'];
+    final pendingObject = pending is Map
+        ? _object(pending, 'pendingPaymentVerifications')
+        : const <String, dynamic>{};
+    final billStats = _optionalObject(bills);
+    final collectionStats = _optionalObject(collections);
+    return FinanceDashboard(
+      role: _string(json, 'role'),
+      flatId: _optionalString(json['flatId']),
+      flatCount: _intOrZero(flats['occupied']),
+      billCount: _intOrZero(billStats['count']),
+      billedAmount: _numberOrZero(billStats['billedAmount']),
+      outstandingAmount: _numberOrZero(billStats['outstandingAmount']),
+      overdueCount: _intOrZero(billStats['overdueCount']),
+      overdueAmount: _numberOrZero(billStats['overdueAmount']),
+      collectedAmount: _numberOrZero(collectionStats['completedAmount']),
+      pendingVerificationCount: pending is num
+          ? pending.toInt()
+          : _intOrZero(pendingObject['count']),
+      pendingVerificationAmount: _numberOrZero(pendingObject['amount']),
+      recentBills: _array(
+        json['recentBills'],
+      ).map(FinanceBill.fromJson).toList(growable: false),
+      recentPayments: _array(
+        json['recentPayments'],
+      ).map(FinancePayment.fromJson).toList(growable: false),
+    );
+  }
+}
+
+class FinancePage<T> {
+  const FinancePage({required this.items, required this.total});
+
+  final List<T> items;
+  final int total;
+}
+
+String _monthName(int month) {
+  const names = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+  if (month < 1 || month > 12) {
+    throw FormatException('Invalid billingMonth: $month');
+  }
+  return names[month - 1];
+}
+
+String _string(Map<String, dynamic> json, String key) {
+  final value = json[key];
+  if (value is String && value.isNotEmpty) return value;
+  throw FormatException('Server response is missing $key.');
+}
+
+String? _optionalString(Object? value) =>
+    value is String && value.isNotEmpty ? value : null;
+
+double _number(Object? value, String field) {
+  if (value is num && value.isFinite) return value.toDouble();
+  throw FormatException('Server response has an invalid $field.');
+}
+
+double _numberOrZero(Object? value) =>
+    value is num && value.isFinite ? value.toDouble() : 0;
+
+double? _optionalNumber(Object? value) =>
+    value is num && value.isFinite ? value.toDouble() : null;
+
+int _int(Object? value, String field) {
+  if (value is num && value.isFinite && value == value.toInt()) {
+    return value.toInt();
+  }
+  throw FormatException('Server response has an invalid $field.');
+}
+
+int _intOrZero(Object? value) => value is num ? value.toInt() : 0;
+
+int? _optionalInt(Object? value) => value is num ? value.toInt() : null;
+
+DateTime _date(Object? value, String field) {
+  final parsed = _optionalDate(value);
+  if (parsed != null) return parsed;
+  throw FormatException('Server response has an invalid $field.');
+}
+
+DateTime? _optionalDate(Object? value) {
+  if (value is DateTime) return value;
+  if (value is String) return DateTime.tryParse(value);
+  return null;
+}
+
+Map<String, dynamic> _object(Object? value, String field) {
+  if (value is Map<String, dynamic>) return value;
+  if (value is Map) return Map<String, dynamic>.from(value);
+  throw FormatException('Server response has an invalid $field.');
+}
+
+Map<String, dynamic> _optionalObject(Object? value) =>
+    value == null ? const {} : _object(value, 'summary');
+
+List<Map<String, dynamic>> _array(Object? value) {
+  if (value == null) return const [];
+  if (value is! List) throw const FormatException('Expected a server list.');
+  return value.map((item) => _object(item, 'list item')).toList();
+}

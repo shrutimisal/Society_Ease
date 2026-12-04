@@ -1,21 +1,18 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/constants/demo_mode.dart';
+import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_colors.dart';
+import '../data/auth_provider.dart';
 import '../widgets/auth_text_field.dart';
+import '../widgets/auth_brand_header.dart';
 import '../widgets/primary_button.dart';
-import '../widgets/society_mark.dart';
+import 'forgot_password_screen.dart';
+import 'registration_screen.dart';
 import 'role_selection_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
-
-  /// Brief pause so the button can show a working state. No network call.
-  static const Duration feedbackDelay = Duration(milliseconds: 650);
-
-  static const String prototypeMessage =
-      'Prototype response: this form is valid. Authentication is not connected, so you have not been signed in.';
-
-  static const String comingSoonMessage = 'Coming soon';
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -27,14 +24,11 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordController = TextEditingController();
 
   bool _obscurePassword = true;
-  bool _rememberMe = false;
   bool _submitting = false;
   bool _showErrors = false;
-  String? _prototypeNotice;
+  String? _errorMessage;
 
-  static final RegExp _emailPattern = RegExp(
-    r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
-  );
+  static final RegExp _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
   @override
   void dispose() {
@@ -65,7 +59,7 @@ class _LoginScreenState extends State<LoginScreen> {
     FocusScope.of(context).unfocus();
     setState(() {
       _showErrors = true;
-      _prototypeNotice = null;
+      _errorMessage = null;
     });
 
     final isValid = _formKey.currentState?.validate() ?? false;
@@ -73,23 +67,28 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
+    final authController = AuthProvider.of(context);
     setState(() => _submitting = true);
-    await Future<void>.delayed(LoginScreen.feedbackDelay);
-    if (!mounted) {
-      return;
-    }
-    setState(() {
-      _submitting = false;
-      _prototypeNotice = LoginScreen.prototypeMessage;
-    });
-  }
-
-  void _showComingSoon() {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(content: Text(LoginScreen.comingSoonMessage)),
+    try {
+      await authController.login(
+        email: _emailController.text,
+        password: _passwordController.text,
       );
+      if (mounted) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _errorMessage = error.message);
+    } on FormatException {
+      if (mounted) {
+        setState(
+          () => _errorMessage =
+              'The server returned an invalid response. Please try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
@@ -104,7 +103,10 @@ class _LoginScreenState extends State<LoginScreen> {
               padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  minHeight: (constraints.maxHeight - 52).clamp(0, double.infinity),
+                  minHeight: (constraints.maxHeight - 52).clamp(
+                    0,
+                    double.infinity,
+                  ),
                 ),
                 child: Center(
                   child: ConstrainedBox(
@@ -117,7 +119,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const _BrandLockup(),
+                          const AuthBrandHeader(),
                           const SizedBox(height: 36),
                           const Text(
                             'Welcome Back',
@@ -176,46 +178,29 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          Wrap(
-                            alignment: WrapAlignment.spaceBetween,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Checkbox(
-                                    value: _rememberMe,
-                                    onChanged: (value) {
-                                      setState(
-                                        () => _rememberMe = value ?? false,
-                                      );
-                                    },
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        const ForgotPasswordScreen(),
                                   ),
-                                  const Text(
-                                    'Remember me',
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w500,
-                                      color: AppColors.textPrimary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              TextButton(
-                                onPressed: _showComingSoon,
-                                style: TextButton.styleFrom(
-                                  foregroundColor: AppColors.blue,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                  ),
-                                  textStyle: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                );
+                              },
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppColors.blue,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
                                 ),
-                                child: const Text('Forgot password?'),
+                                textStyle: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                            ],
+                              child: const Text('Forgot password?'),
+                            ),
                           ),
                           const SizedBox(height: 20),
                           PrimaryButton(
@@ -223,14 +208,27 @@ class _LoginScreenState extends State<LoginScreen> {
                             loading: _submitting,
                             onPressed: _submit,
                           ),
-                          if (_prototypeNotice != null) ...[
+                          if (_errorMessage != null) ...[
                             const SizedBox(height: 16),
-                            const _PrototypeNotice(
-                              message: LoginScreen.prototypeMessage,
+                            Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: AppColors.errorSoft,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: AppColors.error),
+                              ),
+                              child: Text(
+                                _errorMessage!,
+                                style: const TextStyle(
+                                  color: AppColors.error,
+                                  fontSize: 13,
+                                ),
+                              ),
                             ),
+                          ],
+                          if (DemoMode.enabled) ...[
                             const SizedBox(height: 12),
-                            PrimaryButton(
-                              label: 'Proceed to Role Selection (Demo) →',
+                            OutlinedButton.icon(
                               onPressed: () {
                                 Navigator.of(context).push(
                                   MaterialPageRoute(
@@ -238,37 +236,54 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                 );
                               },
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.navy,
+                                side: const BorderSide(color: AppColors.border),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              icon: const Icon(Icons.swap_horiz, size: 18),
+                              label: const Text(
+                                'Demo Mode: Select Role directly',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
                           ],
                           const SizedBox(height: 14),
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => const RoleSelectionScreen(),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              const Text(
+                                'New to Society Ease?',
+                                style: TextStyle(
+                                  color: AppColors.textSecondary,
+                                  fontSize: 13,
                                 ),
-                              );
-                            },
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.navy,
-                              side: const BorderSide(color: AppColors.border),
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
                               ),
-                            ),
-                            icon: const Icon(Icons.swap_horiz, size: 18),
-                            label: const Text(
-                              'Demo Mode: Select Role directly',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
+                              TextButton(
+                                onPressed: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          const RegistrationScreen(),
+                                    ),
+                                  );
+                                },
+                                child: const Text('Create account'),
                               ),
-                            ),
+                            ],
                           ),
                           const SizedBox(height: 40),
                           const Text(
-                            'Society Ease · Resident access',
+                            'Society Ease · Secure society access',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: AppColors.textSecondary,
@@ -285,73 +300,6 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             );
           },
-        ),
-      ),
-    );
-  }
-}
-
-class _BrandLockup extends StatelessWidget {
-  const _BrandLockup();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Row(
-      children: [
-        SocietyMark(size: 48),
-        SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Society Ease',
-                style: TextStyle(
-                  color: AppColors.navy,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.2,
-                ),
-              ),
-              SizedBox(height: 2),
-              Text(
-                'Housing society management',
-                style: TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  height: 1.3,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _PrototypeNotice extends StatelessWidget {
-  const _PrototypeNotice({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.blueSoft,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.blue.withValues(alpha: 0.28)),
-      ),
-      child: Text(
-        message,
-        style: const TextStyle(
-          color: AppColors.navy,
-          fontSize: 13,
-          height: 1.4,
-          fontWeight: FontWeight.w500,
         ),
       ),
     );

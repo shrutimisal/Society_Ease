@@ -1,0 +1,142 @@
+import 'package:flutter/foundation.dart';
+
+import '../../../core/network/api_exception.dart';
+import 'auth_models.dart';
+import 'auth_repository.dart';
+
+class AuthController extends ChangeNotifier {
+  AuthController({required AuthRepository repository})
+    : _repository = repository;
+
+  final AuthRepository _repository;
+
+  AuthSession? _session;
+  SocietyMembership? _selectedMembership;
+  bool _isRestoring = true;
+  bool _isSubmitting = false;
+  String? _restoreError;
+
+  AuthSession? get session => _session;
+  SocietyMembership? get selectedMembership => _selectedMembership;
+  bool get isRestoring => _isRestoring;
+  bool get isSubmitting => _isSubmitting;
+  String? get restoreError => _restoreError;
+  bool get isAuthenticated => _session != null;
+
+  List<SocietyMembership> get activeMemberships =>
+      _session?.memberships
+          .where((membership) => membership.isActive)
+          .toList(growable: false) ??
+      const [];
+
+  Future<void> restoreSession() async {
+    _isRestoring = true;
+    _restoreError = null;
+    notifyListeners();
+    try {
+      _session = await _repository.restoreSession();
+      await _restoreSelectedMembership();
+    } on ApiException catch (error) {
+      _session = null;
+      _selectedMembership = null;
+      _restoreError = error.message;
+    } on FormatException {
+      _session = null;
+      _selectedMembership = null;
+      _restoreError =
+          'The server returned an invalid session. Please retry or sign in again.';
+    } finally {
+      _isRestoring = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> login({required String email, required String password}) async {
+    _isSubmitting = true;
+    _restoreError = null;
+    notifyListeners();
+    try {
+      _session = await _repository.login(email: email, password: password);
+      await _restoreSelectedMembership();
+    } finally {
+      _isSubmitting = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> register({
+    required String fullName,
+    required String email,
+    required String phone,
+    required String password,
+    String? invitationToken,
+  }) async {
+    _isSubmitting = true;
+    _restoreError = null;
+    notifyListeners();
+    try {
+      _session = await _repository.register(
+        fullName: fullName,
+        email: email,
+        phone: phone,
+        password: password,
+        invitationToken: invitationToken,
+      );
+      await _restoreSelectedMembership();
+    } finally {
+      _isSubmitting = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> chooseMembership(SocietyMembership membership) async {
+    if (!membership.isActive || !membership.isSupportedRole) {
+      throw StateError('This membership cannot access the application.');
+    }
+    if (!_session!.memberships.any((item) => item.id == membership.id)) {
+      throw StateError('This membership does not belong to the current user.');
+    }
+    await _repository.selectMembership(membership.id);
+    _selectedMembership = membership;
+    notifyListeners();
+  }
+
+  Future<void> logout() async {
+    _isSubmitting = true;
+    notifyListeners();
+    try {
+      await _repository.logout();
+    } finally {
+      _session = null;
+      _selectedMembership = null;
+      _isSubmitting = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _restoreSelectedMembership() async {
+    _selectedMembership = null;
+    final session = _session;
+    if (session == null) {
+      _selectedMembership = null;
+      return;
+    }
+    final active = session.memberships
+        .where(
+          (membership) => membership.isActive && membership.isSupportedRole,
+        )
+        .toList(growable: false);
+    final savedId = await _repository.readSelectedMembershipId();
+    for (final membership in active) {
+      if (membership.id == savedId) {
+        _selectedMembership = membership;
+        break;
+      }
+    }
+
+    if (_selectedMembership == null && active.length == 1) {
+      _selectedMembership = active.single;
+      await _repository.selectMembership(active.single.id);
+    }
+  }
+}

@@ -14,10 +14,7 @@ import 'payment_method_screen.dart';
 class ResidentDashboardScreen extends StatelessWidget {
   final Function(int) onTabChange;
 
-  const ResidentDashboardScreen({
-    super.key,
-    required this.onTabChange,
-  });
+  const ResidentDashboardScreen({super.key, required this.onTabChange});
 
   @override
   Widget build(BuildContext context) {
@@ -30,9 +27,9 @@ class ResidentDashboardScreen extends StatelessWidget {
 
     // Current pending or unpaid bill
     final unpaidBill = bills.cast<BillModel?>().firstWhere(
-          (b) => b?.status == 'unpaid' || b?.status == 'overdue',
-          orElse: () => null,
-        );
+      (b) => b?.status == 'unpaid' || b?.status == 'overdue',
+      orElse: () => null,
+    );
 
     final recentPayments = payments.take(3).toList();
 
@@ -53,7 +50,7 @@ class ResidentDashboardScreen extends StatelessWidget {
               ),
             ),
             Text(
-              'Flat ${flat?.flatNumber ?? "A-402"} · ${flat?.type ?? "3BHK"} (${flat?.carpetAreaSqFt ?? 1150} sq.ft)',
+              'Flat ${flat?.flatNumber ?? "A-402"} · ${flat?.type ?? "2BHK"} (${flat?.carpetAreaSqFt ?? 850} sq.ft)',
               style: const TextStyle(
                 color: AppColors.textSecondary,
                 fontSize: 12,
@@ -66,10 +63,7 @@ class ResidentDashboardScreen extends StatelessWidget {
             tooltip: 'Notifications',
             icon: Stack(
               children: [
-                const Icon(
-                  Icons.notifications_outlined,
-                  color: AppColors.navy,
-                ),
+                const Icon(Icons.notifications_outlined, color: AppColors.navy),
                 if (repo.notifications.any((n) => !n.isRead))
                   Positioned(
                     right: 0,
@@ -87,9 +81,7 @@ class ResidentDashboardScreen extends StatelessWidget {
             ),
             onPressed: () {
               Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => const NotificationsScreen(),
-                ),
+                MaterialPageRoute(builder: (_) => const NotificationsScreen()),
               );
             },
           ),
@@ -123,17 +115,21 @@ class ResidentDashboardScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'TOTAL OUTSTANDING DUES',
-                        style: TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.6,
+                      const Expanded(
+                        child: Text(
+                          'TOTAL OUTSTANDING DUES',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white70,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.6,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
@@ -170,7 +166,9 @@ class ResidentDashboardScreen extends StatelessWidget {
                         ? 'Next Due Date: ${AppFormatters.formatDate(nextDue)}'
                         : 'No pending dues at this time.',
                     style: TextStyle(
-                      color: dues > 0 ? const Color(0xFFFFCC80) : Colors.white70,
+                      color: dues > 0
+                          ? const Color(0xFFFFCC80)
+                          : Colors.white70,
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
                     ),
@@ -199,7 +197,7 @@ class ResidentDashboardScreen extends StatelessWidget {
                               padding: const EdgeInsets.symmetric(vertical: 12),
                             ),
                             child: const Text(
-                              'Pay Outstanding Dues',
+                              'Pay Now',
                               style: TextStyle(fontWeight: FontWeight.w700),
                             ),
                           ),
@@ -229,6 +227,99 @@ class ResidentDashboardScreen extends StatelessWidget {
                         ),
                       ],
                     ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Current month maintenance',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        AppFormatters.formatCurrency(
+                          unpaidBill?.maintenanceCharges ??
+                              (bills.isEmpty
+                                  ? 0
+                                  : bills.first.maintenanceCharges),
+                        ),
+                        style: const TextStyle(
+                          color: AppColors.navy,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (flat?.hasParking ?? false) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Parking maintenance · ${flat!.parkingSlot}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          AppFormatters.formatCurrency(
+                            unpaidBill?.parkingCharges ??
+                                (bills.isEmpty
+                                    ? 0
+                                    : bills.first.parkingCharges),
+                          ),
+                          style: const TextStyle(
+                            color: AppColors.navy,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Billing status',
+                          style: TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      StatusBadge(
+                        status:
+                            unpaidBill?.status ??
+                            (bills.isEmpty ? 'unpaid' : bills.first.status),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -279,7 +370,9 @@ class ResidentDashboardScreen extends StatelessWidget {
                     } else {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                          content: Text('No unpaid bills to submit payment for.'),
+                          content: Text(
+                            'No unpaid bills to submit payment for.',
+                          ),
                         ),
                       );
                     }
@@ -318,7 +411,7 @@ class ResidentDashboardScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          '7th Annual General Meeting (AGM)',
+                          'Upcoming Society Meeting',
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -326,8 +419,8 @@ class ResidentDashboardScreen extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 2),
-                        const Text(
-                          'Sunday, 29 Nov 2026 at 10:30 AM in Clubhouse.',
+                        Text(
+                          '${AppFormatters.formatDate(DateTime(DateTime.now().year, DateTime.now().month + 1, 15))} at 10:30 AM in Clubhouse.',
                           style: TextStyle(
                             fontSize: 12,
                             color: AppColors.textSecondary,
@@ -344,14 +437,15 @@ class ResidentDashboardScreen extends StatelessWidget {
 
             // Recent Payments Section
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Recent Payments',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.navy,
+                const Expanded(
+                  child: Text(
+                    'Recent Payments',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navy,
+                    ),
                   ),
                 ),
                 TextButton(
@@ -384,7 +478,7 @@ class ResidentDashboardScreen extends StatelessWidget {
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           color: p.status == 'completed'
-                              ? const Color(0xFFE8F5E9)
+                              ? AppColors.successSoft
                               : AppColors.blueSoft,
                           shape: BoxShape.circle,
                         ),
@@ -394,7 +488,7 @@ class ResidentDashboardScreen extends StatelessWidget {
                               : Icons.access_time,
                           size: 18,
                           color: p.status == 'completed'
-                              ? const Color(0xFF2E7D32)
+                              ? AppColors.success
                               : AppColors.blue,
                         ),
                       ),

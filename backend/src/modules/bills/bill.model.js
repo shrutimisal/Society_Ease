@@ -8,6 +8,9 @@ const IMMUTABLE_BILL_FIELDS = Object.freeze([
   'billingMonth',
   'billingYear',
   'billingCalculationSnapshot',
+  'chargeBreakdown',
+  'totalAmount',
+  'dueDate',
 ]);
 
 const chargeBreakdownSchema = new mongoose.Schema(
@@ -91,15 +94,18 @@ const billSchema = new mongoose.Schema(
       type: chargeBreakdownSchema,
       required: [true, 'Charge breakdown is required'],
       default: () => ({}),
+      immutable: true,
     },
     totalAmount: {
       type: Number,
       required: [true, 'Total amount is required'],
       min: [0, 'Total amount cannot be negative'],
+      immutable: true,
     },
     dueDate: {
       type: Date,
       required: [true, 'Due date is required'],
+      immutable: true,
     },
     billingCalculationSnapshot: {
       type: mongoose.Schema.Types.Mixed,

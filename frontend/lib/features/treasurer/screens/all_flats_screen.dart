@@ -17,7 +17,8 @@ class AllFlatsScreen extends StatefulWidget {
 
 class _AllFlatsScreenState extends State<AllFlatsScreen> {
   String _selectedWing = 'All'; // 'All', 'A', 'B', 'C', 'D'
-  String _selectedStatus = 'All'; // 'All', 'paid', 'unpaid', 'pending_verification'
+  String _selectedStatus =
+      'All'; // 'All', 'paid', 'unpaid', 'pending_verification'
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
 
@@ -116,12 +117,17 @@ class _AllFlatsScreenState extends State<AllFlatsScreen> {
                         return Padding(
                           padding: const EdgeInsets.only(right: 6),
                           child: ChoiceChip(
-                            label: Text(w == 'All' ? 'All (140)' : 'Wing $w (35)'),
+                            label: Text(
+                              w == 'All' ? 'All (140)' : 'Wing $w (35)',
+                            ),
                             selected: isSel,
-                            onSelected: (_) => setState(() => _selectedWing = w),
+                            onSelected: (_) =>
+                                setState(() => _selectedWing = w),
                             selectedColor: AppColors.navy,
                             labelStyle: TextStyle(
-                              color: isSel ? Colors.white : AppColors.textPrimary,
+                              color: isSel
+                                  ? Colors.white
+                                  : AppColors.textPrimary,
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
                             ),
@@ -154,12 +160,14 @@ class _AllFlatsScreenState extends State<AllFlatsScreen> {
                       _StatusChip(
                         label: 'Paid',
                         isSelected: _selectedStatus == 'paid',
-                        onSelect: () => setState(() => _selectedStatus = 'paid'),
+                        onSelect: () =>
+                            setState(() => _selectedStatus = 'paid'),
                       ),
                       _StatusChip(
                         label: 'Pending Dues',
                         isSelected: _selectedStatus == 'unpaid',
-                        onSelect: () => setState(() => _selectedStatus = 'unpaid'),
+                        onSelect: () =>
+                            setState(() => _selectedStatus = 'unpaid'),
                       ),
                       _StatusChip(
                         label: 'Verification Pending',
@@ -181,7 +189,8 @@ class _AllFlatsScreenState extends State<AllFlatsScreen> {
                 ? const EmptyStateView(
                     icon: Icons.apartment_outlined,
                     title: 'No Flats Found',
-                    message: 'Try clearing the search query or changing filters.',
+                    message:
+                        'Try clearing the search query or changing filters.',
                   )
                 : ListView.builder(
                     padding: const EdgeInsets.all(16),
@@ -242,10 +251,7 @@ class _FlatCard extends StatelessWidget {
   final FlatModel flat;
   final VoidCallback onTap;
 
-  const _FlatCard({
-    required this.flat,
-    required this.onTap,
-  });
+  const _FlatCard({required this.flat, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -278,7 +284,7 @@ class _FlatCard extends StatelessWidget {
                       flat.flatNumber,
                       style: const TextStyle(
                         fontSize: 13,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: AppColors.navy,
                       ),
                     ),
@@ -299,7 +305,7 @@ class _FlatCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${flat.type} · Floor ${flat.floor} · ${flat.occupancyStatus}',
+                        '${flat.type} · Floor ${flat.floor} · ${flat.occupancyStatus} · ${flat.hasParking ? "Parking ${flat.parkingSlot}" : "No parking"}',
                         style: const TextStyle(
                           fontSize: 12,
                           color: AppColors.textSecondary,
@@ -322,7 +328,7 @@ class _FlatCard extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                         color: flat.currentDue > 0
                             ? AppColors.error
-                            : const Color(0xFF2E7D32),
+                            : AppColors.success,
                       ),
                     ),
                   ],

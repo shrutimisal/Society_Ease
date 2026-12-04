@@ -103,13 +103,14 @@ class _ResidentProfileScreenState extends State<ResidentProfileScreen> {
                   const SizedBox(height: 12),
                   _InfoRow(
                     label: 'Wing / Tower',
-                    value: 'Wing ${flat?.wing ?? "A"} (Floor ${flat?.floor ?? 4})',
+                    value:
+                        'Wing ${flat?.wing ?? "A"} (Floor ${flat?.floor ?? 4})',
                   ),
                   const SizedBox(height: 8),
                   _InfoRow(
                     label: 'Apartment Type',
                     value:
-                        '${flat?.type ?? "3BHK"} (${flat?.carpetAreaSqFt ?? 1150} sq.ft carpet)',
+                        '${flat?.type ?? "2BHK"} (${flat?.carpetAreaSqFt ?? 850} sq.ft carpet)',
                   ),
                   const SizedBox(height: 8),
                   _InfoRow(
@@ -194,7 +195,10 @@ class _ResidentProfileScreenState extends State<ResidentProfileScreen> {
                     contentPadding: EdgeInsets.zero,
                     title: const Text(
                       'Push Notifications for Bills & Notices',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     value: _notificationsEnabled,
                     activeTrackColor: AppColors.navy,
@@ -205,7 +209,10 @@ class _ResidentProfileScreenState extends State<ResidentProfileScreen> {
                     contentPadding: EdgeInsets.zero,
                     title: const Text(
                       'SMS Due Date Reminders',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     value: _smsReminders,
                     activeTrackColor: AppColors.navy,
@@ -282,7 +289,10 @@ class _InfoRow extends StatelessWidget {
           flex: 2,
           child: Text(
             label,
-            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+            ),
           ),
         ),
         Expanded(

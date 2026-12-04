@@ -30,6 +30,7 @@ class _SecretaryFlatsScreenState extends State<SecretaryFlatsScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (bottomCtx) {
         return Container(
@@ -52,7 +53,7 @@ class _SecretaryFlatsScreenState extends State<SecretaryFlatsScreen> {
                         'Flat ${flat.flatNumber}',
                         style: const TextStyle(
                           fontSize: 20,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: AppColors.navy,
                         ),
                       ),
@@ -71,10 +72,32 @@ class _SecretaryFlatsScreenState extends State<SecretaryFlatsScreen> {
               const SizedBox(height: 16),
               const Divider(color: AppColors.border),
               const SizedBox(height: 12),
-              _Row(label: 'Apartment Type', value: '${flat.type} (${flat.carpetAreaSqFt} sq.ft)'),
-              _Row(label: 'Wing & Floor', value: 'Wing ${flat.wing}, Floor ${flat.floor}'),
+              _Row(
+                label: 'Apartment Type',
+                value: '${flat.type} (${flat.carpetAreaSqFt} sq.ft)',
+              ),
+              _Row(
+                label: 'Wing & Floor',
+                value: 'Wing ${flat.wing}, Floor ${flat.floor}',
+              ),
               _Row(label: 'Occupancy', value: flat.occupancyStatus),
-              _Row(label: 'Parking Allotted', value: flat.parkingSlot),
+              _Row(
+                label: 'Parking Allotted',
+                value: flat.hasParking ? 'Yes · ${flat.parkingSlot}' : 'No',
+              ),
+              _Row(
+                label: 'Monthly Maintenance',
+                value: AppFormatters.formatCurrency(
+                  SocietyProvider.read(context).maintenanceAmountForFlat(flat),
+                ),
+              ),
+              if (flat.hasParking)
+                _Row(
+                  label: 'Monthly Parking Maintenance',
+                  value: AppFormatters.formatCurrency(
+                    SocietyProvider.read(context).parkingAmountForFlat(flat),
+                  ),
+                ),
               _Row(label: 'Contact Phone', value: flat.contactPhone),
               _Row(label: 'Email', value: flat.contactEmail),
               const SizedBox(height: 8),
@@ -95,8 +118,10 @@ class _SecretaryFlatsScreenState extends State<SecretaryFlatsScreen> {
                     AppFormatters.formatCurrency(flat.currentDue),
                     style: TextStyle(
                       fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: flat.currentDue > 0 ? AppColors.error : const Color(0xFF2E7D32),
+                      fontWeight: FontWeight.w700,
+                      color: flat.currentDue > 0
+                          ? AppColors.error
+                          : AppColors.success,
                     ),
                   ),
                 ],
@@ -109,15 +134,19 @@ class _SecretaryFlatsScreenState extends State<SecretaryFlatsScreen> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: const Text(
-                  'Secretary View: Read-only access. Modification controls and approval actions are restricted to the Treasurer.',
-                  style: TextStyle(fontSize: 11, color: AppColors.textSecondary, fontStyle: FontStyle.italic),
+                  'Secretary can configure society rates; bill generation and payment verification remain with the Treasurer.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.textSecondary,
+                    fontStyle: FontStyle.italic,
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
               ElevatedButton(
                 onPressed: () => Navigator.of(bottomCtx).pop(),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.navy,
+                  backgroundColor: AppColors.blue,
                   foregroundColor: Colors.white,
                 ),
                 child: const Text('Close'),
@@ -138,7 +167,9 @@ class _SecretaryFlatsScreenState extends State<SecretaryFlatsScreen> {
       if (_selectedWing != 'All' && f.wing != _selectedWing) return false;
       if (_selectedStatus != 'All') {
         if (_selectedStatus == 'unpaid') {
-          if (f.paymentStatus != 'unpaid' && f.paymentStatus != 'overdue') return false;
+          if (f.paymentStatus != 'unpaid' && f.paymentStatus != 'overdue') {
+            return false;
+          }
         } else if (f.paymentStatus != _selectedStatus) {
           return false;
         }
@@ -204,12 +235,17 @@ class _SecretaryFlatsScreenState extends State<SecretaryFlatsScreen> {
                         return Padding(
                           padding: const EdgeInsets.only(right: 6),
                           child: ChoiceChip(
-                            label: Text(w == 'All' ? 'All (140)' : 'Wing $w (35)'),
+                            label: Text(
+                              w == 'All' ? 'All (140)' : 'Wing $w (35)',
+                            ),
                             selected: isSel,
-                            onSelected: (_) => setState(() => _selectedWing = w),
+                            onSelected: (_) =>
+                                setState(() => _selectedWing = w),
                             selectedColor: AppColors.navy,
                             labelStyle: TextStyle(
-                              color: isSel ? Colors.white : AppColors.textPrimary,
+                              color: isSel
+                                  ? Colors.white
+                                  : AppColors.textPrimary,
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
                             ),
@@ -232,25 +268,34 @@ class _SecretaryFlatsScreenState extends State<SecretaryFlatsScreen> {
                           color: AppColors.textSecondary,
                         ),
                       ),
-                      ...['All', 'paid', 'unpaid', 'pending_verification'].map((s) {
+                      ...['All', 'paid', 'unpaid', 'pending_verification'].map((
+                        s,
+                      ) {
                         final isSel = _selectedStatus == s;
                         String label = s == 'All'
                             ? 'All'
                             : (s == 'paid'
-                                ? 'Paid'
-                                : (s == 'unpaid' ? 'Pending Dues' : 'Verification'));
+                                  ? 'Paid'
+                                  : (s == 'unpaid'
+                                        ? 'Pending Dues'
+                                        : 'Verification'));
                         return Padding(
                           padding: const EdgeInsets.only(right: 6),
                           child: FilterChip(
                             label: Text(label),
                             selected: isSel,
-                            onSelected: (_) => setState(() => _selectedStatus = s),
+                            onSelected: (_) =>
+                                setState(() => _selectedStatus = s),
                             selectedColor: AppColors.blueSoft,
                             checkmarkColor: AppColors.navy,
                             labelStyle: TextStyle(
-                              color: isSel ? AppColors.navy : AppColors.textSecondary,
+                              color: isSel
+                                  ? AppColors.navy
+                                  : AppColors.textSecondary,
                               fontSize: 11,
-                              fontWeight: isSel ? FontWeight.w700 : FontWeight.w500,
+                              fontWeight: isSel
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
                             ),
                           ),
                         );
@@ -268,7 +313,8 @@ class _SecretaryFlatsScreenState extends State<SecretaryFlatsScreen> {
                 ? const EmptyStateView(
                     icon: Icons.apartment_outlined,
                     title: 'No Flats Found',
-                    message: 'Try clearing the search query or changing filters.',
+                    message:
+                        'Try clearing the search query or changing filters.',
                   )
                 : ListView.builder(
                     padding: const EdgeInsets.all(16),
@@ -286,7 +332,8 @@ class _SecretaryFlatsScreenState extends State<SecretaryFlatsScreen> {
                           color: Colors.transparent,
                           borderRadius: BorderRadius.circular(12),
                           child: InkWell(
-                            onTap: () => _showFlatDetailsReadOnly(context, flat),
+                            onTap: () =>
+                                _showFlatDetailsReadOnly(context, flat),
                             borderRadius: BorderRadius.circular(12),
                             child: Padding(
                               padding: const EdgeInsets.all(14),
@@ -304,7 +351,7 @@ class _SecretaryFlatsScreenState extends State<SecretaryFlatsScreen> {
                                         flat.flatNumber,
                                         style: const TextStyle(
                                           fontSize: 12,
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w700,
                                           color: AppColors.navy,
                                         ),
                                       ),
@@ -313,7 +360,8 @@ class _SecretaryFlatsScreenState extends State<SecretaryFlatsScreen> {
                                   const SizedBox(width: 12),
                                   Expanded(
                                     child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         Text(
                                           flat.residentName,
@@ -325,7 +373,7 @@ class _SecretaryFlatsScreenState extends State<SecretaryFlatsScreen> {
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          '${flat.type} · ${flat.occupancyStatus}',
+                                          '${flat.type} · ${flat.occupancyStatus} · ${flat.hasParking ? "Parking ${flat.parkingSlot}" : "No parking"}',
                                           style: const TextStyle(
                                             fontSize: 11,
                                             color: AppColors.textSecondary,
@@ -341,14 +389,16 @@ class _SecretaryFlatsScreenState extends State<SecretaryFlatsScreen> {
                                       const SizedBox(height: 4),
                                       Text(
                                         flat.currentDue > 0
-                                            ? AppFormatters.formatCurrency(flat.currentDue)
+                                            ? AppFormatters.formatCurrency(
+                                                flat.currentDue,
+                                              )
                                             : 'Clear',
                                         style: TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
                                           color: flat.currentDue > 0
                                               ? AppColors.error
-                                              : const Color(0xFF2E7D32),
+                                              : AppColors.success,
                                         ),
                                       ),
                                     ],
@@ -381,8 +431,21 @@ class _Row extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-          Text(value, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.navy)),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.navy,
+            ),
+          ),
         ],
       ),
     );

@@ -60,10 +60,7 @@ class _NotificationItemCard extends StatelessWidget {
   final SocietyNotificationModel item;
   final VoidCallback onTap;
 
-  const _NotificationItemCard({
-    required this.item,
-    required this.onTap,
-  });
+  const _NotificationItemCard({required this.item, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -79,8 +76,8 @@ class _NotificationItemCard extends StatelessWidget {
         break;
       case 'payment':
         icon = Icons.check_circle_outline;
-        iconColor = const Color(0xFF2E7D32);
-        iconBg = const Color(0xFFE8F5E9);
+        iconColor = AppColors.success;
+        iconBg = AppColors.successSoft;
         break;
       case 'verification':
         icon = Icons.verified_user_outlined;
@@ -89,8 +86,8 @@ class _NotificationItemCard extends StatelessWidget {
         break;
       default:
         icon = Icons.campaign_outlined;
-        iconColor = const Color(0xFFE65100);
-        iconBg = const Color(0xFFFFF3E0);
+        iconColor = AppColors.textSecondary;
+        iconBg = AppColors.fieldFill;
     }
 
     return Container(
@@ -99,7 +96,9 @@ class _NotificationItemCard extends StatelessWidget {
         color: item.isRead ? AppColors.surface : const Color(0xFFF0F5FA),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: item.isRead ? AppColors.border : AppColors.blue.withValues(alpha: 0.4),
+          color: item.isRead
+              ? AppColors.border
+              : AppColors.blue.withValues(alpha: 0.4),
           width: item.isRead ? 1.0 : 1.2,
         ),
       ),

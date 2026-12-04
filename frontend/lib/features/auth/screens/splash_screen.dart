@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../widgets/society_mark.dart';
-import 'login_screen.dart';
+import 'welcome_screen.dart';
 
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key});
+  const SplashScreen({super.key, this.autoNavigate = true});
+
+  final bool autoNavigate;
 
   static const Duration holdDuration = Duration(milliseconds: 1700);
   static const Duration entranceDuration = Duration(milliseconds: 700);
@@ -37,7 +39,9 @@ class _SplashScreenState extends State<SplashScreen>
       end: Offset.zero,
     ).animate(curve);
     _entrance.forward();
-    Future<void>.delayed(SplashScreen.holdDuration, _openLogin);
+    if (widget.autoNavigate) {
+      Future<void>.delayed(SplashScreen.holdDuration, _openLogin);
+    }
   }
 
   void _openLogin() {
@@ -48,7 +52,7 @@ class _SplashScreenState extends State<SplashScreen>
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 360),
         pageBuilder: (context, animation, secondaryAnimation) {
-          return const LoginScreen();
+          return const WelcomeScreen();
         },
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return FadeTransition(opacity: animation, child: child);

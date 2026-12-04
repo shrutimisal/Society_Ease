@@ -34,31 +34,31 @@ class _SecretaryShellState extends State<SecretaryShell> {
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: Column(
-        children: [
-          const PrototypeBanner(),
-          Expanded(
-            child: IndexedStack(
-              index: _currentIndex,
-              children: screens,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            const PrototypeBanner(),
+            Expanded(
+              child: IndexedStack(index: _currentIndex, children: screens),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _currentIndex,
         onTap: _onTabChange,
         type: BottomNavigationBarType.fixed,
         backgroundColor: AppColors.surface,
-        selectedItemColor: const Color(0xFF7A1CAC),
+        selectedItemColor: AppColors.blue,
         unselectedItemColor: AppColors.textSecondary,
         selectedLabelStyle: const TextStyle(
-          fontWeight: FontWeight.w700,
-          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          fontSize: 12,
         ),
         unselectedLabelStyle: const TextStyle(
           fontWeight: FontWeight.w500,
-          fontSize: 10,
+          fontSize: 11,
         ),
         items: const [
           BottomNavigationBarItem(

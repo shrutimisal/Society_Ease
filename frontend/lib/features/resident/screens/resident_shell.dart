@@ -34,23 +34,23 @@ class _ResidentShellState extends State<ResidentShell> {
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: Column(
-        children: [
-          const PrototypeBanner(),
-          Expanded(
-            child: IndexedStack(
-              index: _currentIndex,
-              children: screens,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            const PrototypeBanner(),
+            Expanded(
+              child: IndexedStack(index: _currentIndex, children: screens),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _currentIndex,
         onTap: _onTabChange,
         type: BottomNavigationBarType.fixed,
         backgroundColor: AppColors.surface,
-        selectedItemColor: AppColors.navy,
+        selectedItemColor: AppColors.blue,
         unselectedItemColor: AppColors.textSecondary,
         selectedLabelStyle: const TextStyle(
           fontWeight: FontWeight.w700,

@@ -16,7 +16,8 @@ class BillManagementScreen extends StatefulWidget {
 }
 
 class _BillManagementScreenState extends State<BillManagementScreen> {
-  String _selectedStatus = 'All'; // 'All', 'unpaid', 'paid', 'pending_verification'
+  String _selectedStatus =
+      'All'; // 'All', 'unpaid', 'paid', 'pending_verification'
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
 
@@ -86,7 +87,8 @@ class _BillManagementScreenState extends State<BillManagementScreen> {
                   controller: _searchController,
                   onChanged: (val) => setState(() => _searchQuery = val.trim()),
                   decoration: InputDecoration(
-                    hintText: 'Search by flat (e.g. B-101), resident, or bill no...',
+                    hintText:
+                        'Search by flat (e.g. B-101), resident, or bill no...',
                     prefixIcon: const Icon(Icons.search, color: AppColors.navy),
                     suffixIcon: _searchQuery.isNotEmpty
                         ? IconButton(
@@ -147,22 +149,32 @@ class _BillManagementScreenState extends State<BillManagementScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             color: AppColors.blueSoft,
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Showing ${filtered.length} bills',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.navy,
+                Expanded(
+                  child: Text(
+                    'Showing ${filtered.length} bills',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.navy,
+                    ),
                   ),
                 ),
-                Text(
-                  'Total: ${AppFormatters.formatCurrency(filtered.fold(0.0, (sum, b) => sum + b.totalAmount))}',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.navy,
+                const SizedBox(width: 8),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      'Total: ${AppFormatters.formatCurrency(filtered.fold(0.0, (sum, b) => sum + b.totalAmount))}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.navy,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -211,14 +223,16 @@ class _BillManagementScreenState extends State<BillManagementScreen> {
                                     decoration: BoxDecoration(
                                       color: AppColors.fieldFill,
                                       borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(color: AppColors.border),
+                                      border: Border.all(
+                                        color: AppColors.border,
+                                      ),
                                     ),
                                     child: Center(
                                       child: Text(
                                         bill.flatNumber,
                                         style: const TextStyle(
                                           fontSize: 12,
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w700,
                                           color: AppColors.navy,
                                         ),
                                       ),
@@ -258,7 +272,7 @@ class _BillManagementScreenState extends State<BillManagementScreen> {
                                         ),
                                         style: const TextStyle(
                                           fontSize: 15,
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w700,
                                           color: AppColors.navy,
                                         ),
                                       ),
@@ -278,7 +292,7 @@ class _BillManagementScreenState extends State<BillManagementScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppColors.navy,
+        backgroundColor: AppColors.blue,
         foregroundColor: Colors.white,
         icon: const Icon(Icons.add),
         label: const Text('Generate New Bills'),

@@ -1,17 +1,60 @@
-# frontend
+# Society Ease Flutter app
 
-A new Flutter project.
+The app uses the authenticated backend by default. Login, session restoration,
+membership selection, flat directory, dashboards, maintenance configuration,
+bills, offline payment submission/verification and typed receipts use the
+society-scoped `/api/v1` API. Protected society data is never replaced with
+seeded demo data when the API is unavailable.
 
-## Getting Started
+## Run with the Android emulator
 
-This project is a starting point for a Flutter application.
+```sh
+cd frontend
+flutter pub get
+flutter run
+```
 
-A few resources to get you started if this is your first Flutter project:
+Debug builds default to `http://10.0.2.2:5001/api/v1`, the Android emulator
+address for a backend listening on the development host. For a physical device,
+set `API_BASE_URL` to a host address reachable from the phone:
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```sh
+flutter run --dart-define=API_BASE_URL=http://192.168.1.20:5001/api/v1
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Use HTTPS for release builds:
+
+```sh
+flutter build apk --release --dart-define=API_BASE_URL=https://api.example.com/api/v1
+```
+
+## Development demo mode
+
+The seeded Resident, Treasurer and Secretary prototype remains available in a
+debug build only when explicitly enabled:
+
+```sh
+flutter run --dart-define=ENABLE_DEMO_MODE=true
+```
+
+This mode uses in-memory sample records and is not authentication. It is not
+available in release builds.
+
+## Payment and account limitations
+
+Offline payment submissions are verified by the Treasurer; the backend derives
+the amount from the bill and marks it paid only after approval. Online payment
+completion and Razorpay integration are not implemented. Password reset is
+unavailable because the backend has no secure reset endpoint. PDF receipt export
+is also not included; receipts are viewable as digital details in the app.
+
+The receipt-index migration is opt-in and must only be run with an approved
+backup and database preflight. It is not run at app startup.
+
+## Validate
+
+```sh
+cd frontend
+flutter analyze
+flutter test
+```

@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const AppError = require('../../utils/appError');
 const { signInvitationToken } = require('../../utils/jwt');
 const User = require('../users/user.model');
+const Society = require('./society.model');
 const Flat = require('../flats/flat.model');
 const Membership = require('../memberships/membership.model');
 const AuditLog = require('../audit/auditLog.model');
@@ -11,23 +12,35 @@ const listUserSocieties = async (userId) => {
   const memberships = await Membership.find({ user: userId })
     .populate('society')
     .populate('flat');
+  const resolvedMemberships = await Promise.all(
+    memberships.map(async (membership) => {
+      let society = membership.society;
+      if (society && society.isActive === undefined) {
+        society = await Society.findById(society._id || society);
+      }
+      if (!society || !society.isActive) return null;
 
-  return memberships
-    .filter((m) => m.society && m.society.isActive)
-    .map((m) => ({
-      society: toSocietyDTO(m.society),
-      membership: {
-        id: String(m._id),
-        role: m.role,
-        status: m.status,
-        flatId: m.flat ? String(m.flat._id || m.flat) : null,
-        flat:
-          m.flat && typeof m.flat === 'object' && m.flat.flatNumber
-            ? toFlatDTO(m.flat)
+      return {
+        society: toSocietyDTO(society),
+        membership: {
+          id: String(membership._id),
+          role: membership.role,
+          status: membership.status,
+          flatId: membership.flat
+            ? String(membership.flat._id || membership.flat)
             : null,
-        activatedAt: m.activatedAt || null,
-      },
-    }));
+          flat:
+            membership.flat &&
+            typeof membership.flat === 'object' &&
+            membership.flat.flatNumber
+              ? toFlatDTO(membership.flat)
+              : null,
+          activatedAt: membership.activatedAt || null,
+        },
+      };
+    })
+  );
+  return resolvedMemberships.filter(Boolean);
 };
 
 const inviteMember = async ({

@@ -14,6 +14,8 @@ class ReceiptModel {
   final String billingPeriod;
   final Map<String, double> chargesBreakdown;
   final String issuedBy;
+  final String receiptType;
+  final String? parkingNumber;
 
   ReceiptModel({
     required this.id,
@@ -31,5 +33,7 @@ class ReceiptModel {
     required this.billingPeriod,
     required this.chargesBreakdown,
     this.issuedBy = 'Society Treasurer',
+    this.receiptType = 'maintenance',
+    this.parkingNumber,
   });
 }

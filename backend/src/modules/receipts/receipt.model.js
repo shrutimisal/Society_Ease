@@ -19,14 +19,18 @@ const receiptSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Bill',
       required: [true, 'Bill reference is required'],
-      unique: true,
       immutable: true,
     },
     payment: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Payment',
       required: [true, 'Payment reference is required'],
-      unique: true,
+      immutable: true,
+    },
+    chargeType: {
+      type: String,
+      required: [true, 'Receipt charge type is required'],
+      enum: ['maintenance', 'parking'],
       immutable: true,
     },
     receiptNumber: {
@@ -60,6 +64,12 @@ const receiptSchema = new mongoose.Schema(
 
 // Compound unique index for receiptNumber within society
 receiptSchema.index({ society: 1, receiptNumber: 1 }, { unique: true });
+
+// A combined payment may issue one receipt per charge type.
+receiptSchema.index(
+  { bill: 1, payment: 1, chargeType: 1 },
+  { unique: true, name: 'bill_payment_charge_type_unique' }
+);
 
 // Resident / flat receipt list and society collection report queries
 receiptSchema.index({ society: 1, flat: 1, issuedAt: -1 });

@@ -48,6 +48,16 @@ describe('[Unit] Backend Foundation Phase 1 Tests', () => {
     assert.notStrictEqual(res.status, 403);
   });
 
+  test('society financial API routes require authentication', async () => {
+    const res = await fetch(
+      `${baseUrl}/api/v1/societies/507f1f77bcf86cd799439011/flats`
+    );
+    assert.strictEqual(res.status, 401);
+    const body = await res.json();
+    assert.strictEqual(body.success, false);
+    assert.match(body.message, /Authentication token is required/);
+  });
+
   test('CORS handles allowed origin with credentials header', async () => {
     const res = await fetch(`${baseUrl}/api/v1/health`, {
       headers: {

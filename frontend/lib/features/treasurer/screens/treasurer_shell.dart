@@ -40,33 +40,33 @@ class _TreasurerShellState extends State<TreasurerShell> {
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: Column(
-        children: [
-          const PrototypeBanner(),
-          Expanded(
-            child: IndexedStack(
-              index: _currentIndex,
-              children: screens,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            const PrototypeBanner(),
+            Expanded(
+              child: IndexedStack(index: _currentIndex, children: screens),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
       bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _currentIndex > 4 ? 4 : _currentIndex,
+        currentIndex: _currentIndex,
         onTap: (index) {
           setState(() => _currentIndex = index);
         },
         type: BottomNavigationBarType.fixed,
         backgroundColor: AppColors.surface,
-        selectedItemColor: const Color(0xFF0D7C66),
+        selectedItemColor: AppColors.blue,
         unselectedItemColor: AppColors.textSecondary,
         selectedLabelStyle: const TextStyle(
-          fontWeight: FontWeight.w700,
-          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          fontSize: 12,
         ),
         unselectedLabelStyle: const TextStyle(
           fontWeight: FontWeight.w500,
-          fontSize: 10,
+          fontSize: 11,
         ),
         items: [
           const BottomNavigationBarItem(
@@ -102,7 +102,7 @@ class _TreasurerShellState extends State<TreasurerShell> {
                         '$pendingCount',
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 9,
+                          fontSize: 10,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -117,6 +117,11 @@ class _TreasurerShellState extends State<TreasurerShell> {
             icon: Icon(Icons.analytics_outlined),
             activeIcon: Icon(Icons.analytics),
             label: 'Reports',
+          ),
+          const BottomNavigationBarItem(
+            icon: Icon(Icons.person_outline),
+            activeIcon: Icon(Icons.person),
+            label: 'Profile',
           ),
         ],
       ),

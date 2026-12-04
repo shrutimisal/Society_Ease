@@ -4,6 +4,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../data/society_provider.dart';
 import '../../resident/screens/notifications_screen.dart';
+import '../../shared/screens/maintenance_configuration_screen.dart';
 import '../../shared/widgets/metric_card.dart';
 import 'generate_bills_screen.dart';
 import 'verification_details_screen.dart';
@@ -11,10 +12,7 @@ import 'verification_details_screen.dart';
 class TreasurerDashboardScreen extends StatelessWidget {
   final Function(int) onTabChange;
 
-  const TreasurerDashboardScreen({
-    super.key,
-    required this.onTabChange,
-  });
+  const TreasurerDashboardScreen({super.key, required this.onTabChange});
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +25,9 @@ class TreasurerDashboardScreen extends StatelessWidget {
     final pendingSubmissions = repo.offlineSubmissions
         .where((s) => s.status == 'pending_verification')
         .toList();
+    final recentTransactions =
+        repo.payments.where((payment) => payment.status == 'completed').toList()
+          ..sort((a, b) => b.date.compareTo(a.date));
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -46,17 +47,17 @@ class TreasurerDashboardScreen extends StatelessWidget {
             ),
             Text(
               'Vikram Mehta · Flat B-101',
-              style: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 12,
-              ),
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
             ),
           ],
         ),
         actions: [
           IconButton(
             tooltip: 'Notifications',
-            icon: const Icon(Icons.notifications_outlined, color: AppColors.navy),
+            icon: const Icon(
+              Icons.notifications_outlined,
+              color: AppColors.navy,
+            ),
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const NotificationsScreen()),
@@ -78,21 +79,23 @@ class TreasurerDashboardScreen extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFFF8E1),
+                    color: AppColors.blueSoft,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFFFD54F)),
+                    border: Border.all(
+                      color: AppColors.blue.withValues(alpha: 0.25),
+                    ),
                   ),
                   child: Row(
                     children: [
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFFA000).withValues(alpha: 0.2),
+                          color: AppColors.blue.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: const Icon(
                           Icons.warning_amber_rounded,
-                          color: Color(0xFFE65100),
+                          color: AppColors.blue,
                           size: 24,
                         ),
                       ),
@@ -106,7 +109,7 @@ class TreasurerDashboardScreen extends StatelessWidget {
                               style: const TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
-                                color: Color(0xFFE65100),
+                                color: AppColors.textPrimary,
                               ),
                             ),
                             const SizedBox(height: 2),
@@ -114,7 +117,7 @@ class TreasurerDashboardScreen extends StatelessWidget {
                               'Residents have submitted UTR / Cheque references for verification.',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Color(0xFF5D4037),
+                                color: AppColors.textSecondary,
                               ),
                             ),
                           ],
@@ -123,7 +126,7 @@ class TreasurerDashboardScreen extends StatelessWidget {
                       const Icon(
                         Icons.arrow_forward_ios,
                         size: 14,
-                        color: Color(0xFFE65100),
+                        color: AppColors.blue,
                       ),
                     ],
                   ),
@@ -142,8 +145,8 @@ class TreasurerDashboardScreen extends StatelessWidget {
                     subtitle:
                         '${repo.collectionPercentage.toStringAsFixed(1)}% of total billed',
                     icon: Icons.account_balance_wallet_outlined,
-                    iconColor: const Color(0xFF2E7D32),
-                    iconBgColor: const Color(0xFFE8F5E9),
+                    iconColor: AppColors.success,
+                    iconBgColor: AppColors.successSoft,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -187,6 +190,27 @@ class TreasurerDashboardScreen extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+
+            const SizedBox(height: 10),
+            ListTile(
+              tileColor: AppColors.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: const BorderSide(color: AppColors.border),
+              ),
+              leading: const Icon(Icons.tune, color: AppColors.navy),
+              title: const Text(
+                'Maintenance & Parking Rates',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: const Text('Configure category, area and flat rates'),
+              trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const MaintenanceConfigurationScreen(),
+                ),
+              ),
             ),
 
             const SizedBox(height: 24),
@@ -236,19 +260,46 @@ class TreasurerDashboardScreen extends StatelessWidget {
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: MetricCard(
+                    title: 'Total Billed',
+                    value: AppFormatters.formatCurrency(repo.totalBilledAmount),
+                    subtitle: 'Across generated billing cycles',
+                    icon: Icons.receipt_long_outlined,
+                    iconColor: AppColors.navy,
+                    iconBgColor: AppColors.blueSoft,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: MetricCard(
+                    title: 'Overdue Bills',
+                    value: '${repo.overdueBillCount}',
+                    subtitle: 'Past their payment due date',
+                    icon: Icons.event_busy_outlined,
+                    iconColor: AppColors.error,
+                    iconBgColor: const Color(0xFFFFEBEE),
+                  ),
+                ),
+              ],
+            ),
 
             const SizedBox(height: 24),
 
             // Pending Verification Items Preview
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Pending Verification Requests',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.navy,
+                const Expanded(
+                  child: Text(
+                    'Pending Verification Requests',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navy,
+                    ),
                   ),
                 ),
                 if (pendingSubmissions.isNotEmpty)
@@ -270,7 +321,11 @@ class TreasurerDashboardScreen extends StatelessWidget {
                 ),
                 child: const Row(
                   children: [
-                    Icon(Icons.check_circle, color: Color(0xFF2E7D32), size: 24),
+                    Icon(
+                      Icons.check_circle,
+                      color: AppColors.success,
+                      size: 24,
+                    ),
                     SizedBox(width: 12),
                     Expanded(
                       child: Text(
@@ -278,7 +333,7 @@ class TreasurerDashboardScreen extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFF2E7D32),
+                          color: AppColors.success,
                         ),
                       ),
                     ),
@@ -286,97 +341,161 @@ class TreasurerDashboardScreen extends StatelessWidget {
                 ),
               )
             else
-              ...pendingSubmissions.take(3).map(
-                (sub) => Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: AppColors.blueSoft,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(
-                          Icons.receipt_outlined,
-                          color: AppColors.navy,
-                          size: 20,
-                        ),
+              ...pendingSubmissions
+                  .take(3)
+                  .map(
+                    (sub) => Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.border),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Flat ${sub.flatNumber} · ${sub.residentName}',
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.navy,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${sub.paymentMethod} · Ref: ${sub.referenceNumber}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
+                      child: Row(
                         children: [
-                          Text(
-                            AppFormatters.formatCurrency(sub.amount),
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: AppColors.blueSoft,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              Icons.receipt_outlined,
                               color: AppColors.navy,
+                              size: 20,
                             ),
                           ),
-                          const SizedBox(height: 4),
-                          OutlinedButton(
-                            onPressed: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => VerificationDetailsScreen(
-                                    submission: sub,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Flat ${sub.flatNumber} · ${sub.residentName}',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.navy,
                                   ),
                                 ),
-                              );
-                            },
-                            style: OutlinedButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              foregroundColor: AppColors.navy,
-                              side: const BorderSide(color: AppColors.navy),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 2,
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${sub.paymentMethod} · Ref: ${sub.referenceNumber}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                AppFormatters.formatCurrency(sub.amount),
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.navy,
+                                ),
                               ),
-                            ),
-                            child: const Text(
-                              'Review',
-                              style: TextStyle(fontSize: 11),
-                            ),
+                              const SizedBox(height: 4),
+                              OutlinedButton(
+                                onPressed: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => VerificationDetailsScreen(
+                                        submission: sub,
+                                      ),
+                                    ),
+                                  );
+                                },
+                                style: OutlinedButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  foregroundColor: AppColors.navy,
+                                  side: const BorderSide(color: AppColors.navy),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 2,
+                                  ),
+                                ),
+                                child: const Text(
+                                  'Review',
+                                  style: TextStyle(fontSize: 11),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
 
             const SizedBox(height: 24),
+
+            const Text(
+              'Recent Transactions',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: AppColors.navy,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ...recentTransactions
+                .take(3)
+                .map(
+                  (payment) => Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.check_circle_outline,
+                          color: AppColors.success,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${payment.flatNumber} · ${payment.residentName}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.navy,
+                                ),
+                              ),
+                              Text(
+                                '${payment.method} · ${AppFormatters.formatDate(payment.date)}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          AppFormatters.formatCurrency(payment.amount),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.navy,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+            const SizedBox(height: 16),
 
             // Wing-Wise Summary Preview
             const Text(
@@ -408,22 +527,34 @@ class TreasurerDashboardScreen extends StatelessWidget {
                 child: Column(
                   children: [
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          'Wing $wing ($paid / $total Paid)',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.navy,
+                        Expanded(
+                          child: Text(
+                            'Wing $wing ($paid / $total Paid)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.navy,
+                            ),
                           ),
                         ),
-                        Text(
-                          'Dues: ${AppFormatters.formatCurrency(dues)}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: dues > 0 ? AppColors.error : const Color(0xFF2E7D32),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              'Dues: ${AppFormatters.formatCurrency(dues)}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: dues > 0
+                                    ? AppColors.error
+                                    : AppColors.success,
+                              ),
+                            ),
                           ),
                         ),
                       ],
@@ -433,8 +564,8 @@ class TreasurerDashboardScreen extends StatelessWidget {
                       value: rate / 100,
                       backgroundColor: AppColors.fieldFill,
                       color: rate >= 80
-                          ? const Color(0xFF2E7D32)
-                          : (rate >= 50 ? AppColors.blue : const Color(0xFFE65100)),
+                          ? AppColors.success
+                          : (rate >= 50 ? AppColors.blue : AppColors.error),
                       minHeight: 6,
                       borderRadius: BorderRadius.circular(3),
                     ),
@@ -500,7 +631,7 @@ class _ActionCard extends StatelessWidget {
                         child: Text(
                           '$badgeCount',
                           style: const TextStyle(
-                            fontSize: 9,
+                            fontSize: 10,
                             fontWeight: FontWeight.w700,
                             color: Colors.white,
                           ),
