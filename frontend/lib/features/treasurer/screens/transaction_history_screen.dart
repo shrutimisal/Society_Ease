@@ -72,7 +72,8 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                   controller: _searchController,
                   onChanged: (val) => setState(() => _searchQuery = val.trim()),
                   decoration: InputDecoration(
-                    hintText: 'Search by flat (e.g. A-402) or UTR / reference...',
+                    hintText:
+                        'Search by flat (e.g. A-402) or UTR / reference...',
                     prefixIcon: const Icon(Icons.search, color: AppColors.navy),
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 14,
@@ -93,14 +94,16 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                       label:
                           'Online Gateways (${allPayments.where((p) => !p.isOffline).length})',
                       isSelected: _selectedFilter == 'online',
-                      onSelect: () => setState(() => _selectedFilter = 'online'),
+                      onSelect: () =>
+                          setState(() => _selectedFilter = 'online'),
                     ),
                     const SizedBox(width: 8),
                     _FilterChip(
                       label:
                           'Offline / Cheque (${allPayments.where((p) => p.isOffline).length})',
                       isSelected: _selectedFilter == 'offline',
-                      onSelect: () => setState(() => _selectedFilter = 'offline'),
+                      onSelect: () =>
+                          setState(() => _selectedFilter = 'offline'),
                     ),
                   ],
                 ),
@@ -141,7 +144,8 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                 ? const EmptyStateView(
                     icon: Icons.receipt_long,
                     title: 'No Transactions Found',
-                    message: 'Try adjusting the search query or filter options.',
+                    message:
+                        'Try adjusting the search query or filter options.',
                   )
                 : ListView.builder(
                     padding: const EdgeInsets.all(16),
@@ -198,9 +202,9 @@ class _LedgerCard extends StatelessWidget {
     ReceiptModel? receipt;
     if (hasReceipt) {
       receipt = repo.receipts.cast<ReceiptModel?>().firstWhere(
-            (r) => r?.id == payment.receiptId,
-            orElse: () => null,
-          );
+        (r) => r?.id == payment.receiptId,
+        orElse: () => null,
+      );
     }
 
     return Container(
@@ -280,7 +284,7 @@ class _LedgerCard extends StatelessWidget {
                 AppFormatters.formatCurrency(payment.amount),
                 style: const TextStyle(
                   fontSize: 16,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: AppColors.navy,
                 ),
               ),

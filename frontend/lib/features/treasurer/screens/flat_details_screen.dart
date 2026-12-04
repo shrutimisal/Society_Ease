@@ -10,10 +10,7 @@ import '../../shared/widgets/status_badge.dart';
 class FlatDetailsScreen extends StatelessWidget {
   final FlatModel flat;
 
-  const FlatDetailsScreen({
-    super.key,
-    required this.flat,
-  });
+  const FlatDetailsScreen({super.key, required this.flat});
 
   @override
   Widget build(BuildContext context) {
@@ -24,8 +21,9 @@ class FlatDetailsScreen extends StatelessWidget {
       orElse: () => flat,
     );
 
-    final flatBills =
-        repo.bills.where((b) => b.flatNumber == liveFlat.flatNumber).toList();
+    final flatBills = repo.bills
+        .where((b) => b.flatNumber == liveFlat.flatNumber)
+        .toList();
     final flatPayments = repo.payments
         .where((p) => p.flatNumber == liveFlat.flatNumber)
         .toList();
@@ -69,7 +67,7 @@ class FlatDetailsScreen extends StatelessWidget {
                             'Flat ${liveFlat.flatNumber}',
                             style: const TextStyle(
                               fontSize: 22,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               color: AppColors.navy,
                             ),
                           ),
@@ -84,7 +82,10 @@ class FlatDetailsScreen extends StatelessWidget {
                           ),
                         ],
                       ),
-                      StatusBadge(status: liveFlat.paymentStatus, isLarge: true),
+                      StatusBadge(
+                        status: liveFlat.paymentStatus,
+                        isLarge: true,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -105,16 +106,28 @@ class FlatDetailsScreen extends StatelessWidget {
                   ),
                   _InfoItem(
                     label: 'Allotted Parking',
-                    value: liveFlat.parkingSlot,
+                    value: liveFlat.hasParking
+                        ? 'Yes · ${liveFlat.parkingSlot}'
+                        : 'No',
                   ),
+                  _InfoItem(
+                    label: 'Monthly Maintenance',
+                    value: AppFormatters.formatCurrency(
+                      repo.maintenanceAmountForFlat(liveFlat),
+                    ),
+                  ),
+                  if (liveFlat.hasParking)
+                    _InfoItem(
+                      label: 'Monthly Parking Maintenance',
+                      value: AppFormatters.formatCurrency(
+                        repo.parkingAmountForFlat(liveFlat),
+                      ),
+                    ),
                   _InfoItem(
                     label: 'Contact Phone',
                     value: liveFlat.contactPhone,
                   ),
-                  _InfoItem(
-                    label: 'Email',
-                    value: liveFlat.contactEmail,
-                  ),
+                  _InfoItem(label: 'Email', value: liveFlat.contactEmail),
                   const SizedBox(height: 8),
                   const Divider(color: AppColors.border),
                   const SizedBox(height: 8),
@@ -133,10 +146,10 @@ class FlatDetailsScreen extends StatelessWidget {
                         AppFormatters.formatCurrency(liveFlat.currentDue),
                         style: TextStyle(
                           fontSize: 18,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: liveFlat.currentDue > 0
                               ? AppColors.error
-                              : const Color(0xFF2E7D32),
+                              : AppColors.success,
                         ),
                       ),
                     ],
@@ -325,7 +338,10 @@ class _InfoItem extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+            ),
           ),
           Text(
             value,

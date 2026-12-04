@@ -12,10 +12,7 @@ import '../../shared/widgets/status_badge.dart';
 class VerificationDetailsScreen extends StatelessWidget {
   final OfflineSubmissionModel submission;
 
-  const VerificationDetailsScreen({
-    super.key,
-    required this.submission,
-  });
+  const VerificationDetailsScreen({super.key, required this.submission});
 
   void _showApproveConfirmation(BuildContext context) {
     final noteController = TextEditingController();
@@ -26,7 +23,7 @@ class VerificationDetailsScreen extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Row(
           children: [
-            Icon(Icons.check_circle, color: Color(0xFF2E7D32), size: 28),
+            Icon(Icons.check_circle, color: AppColors.success, size: 28),
             SizedBox(width: 10),
             Text('Approve Payment'),
           ],
@@ -44,7 +41,7 @@ class VerificationDetailsScreen extends StatelessWidget {
               'Approving will:\n• Mark the corresponding bill as Paid\n• Generate official confirmed receipt\n• Update society collection totals and flat status',
               style: TextStyle(
                 fontSize: 12,
-                color: Color(0xFF2E7D32),
+                color: AppColors.success,
                 height: 1.4,
                 fontWeight: FontWeight.w500,
               ),
@@ -54,8 +51,10 @@ class VerificationDetailsScreen extends StatelessWidget {
               controller: noteController,
               decoration: const InputDecoration(
                 hintText: 'Optional verification note...',
-                contentPadding:
-                    EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
               ),
             ),
           ],
@@ -78,7 +77,7 @@ class VerificationDetailsScreen extends StatelessWidget {
 
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                  backgroundColor: const Color(0xFF2E7D32),
+                  backgroundColor: AppColors.success,
                   content: Text(
                     'Payment of ${AppFormatters.formatCurrency(submission.amount)} approved for Flat ${submission.flatNumber}. Receipt issued.',
                   ),
@@ -87,7 +86,7 @@ class VerificationDetailsScreen extends StatelessWidget {
               Navigator.of(context).pop();
             },
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF2E7D32),
+              backgroundColor: AppColors.success,
               foregroundColor: Colors.white,
             ),
             child: const Text('Confirm Approval'),
@@ -190,9 +189,9 @@ class VerificationDetailsScreen extends StatelessWidget {
     );
 
     final liveBill = repo.bills.cast<BillModel?>().firstWhere(
-          (b) => b?.id == liveSub.billId,
-          orElse: () => null,
-        );
+      (b) => b?.id == liveSub.billId,
+      orElse: () => null,
+    );
 
     final isPending = liveSub.status == 'pending_verification';
     final isApproved = liveSub.status == 'approved';
@@ -200,9 +199,9 @@ class VerificationDetailsScreen extends StatelessWidget {
     ReceiptModel? receipt;
     if (isApproved && liveSub.receiptId != null) {
       receipt = repo.receipts.cast<ReceiptModel?>().firstWhere(
-            (r) => r?.id == liveSub.receiptId,
-            orElse: () => null,
-          );
+        (r) => r?.id == liveSub.receiptId,
+        orElse: () => null,
+      );
     }
 
     return Scaffold(
@@ -244,7 +243,7 @@ class VerificationDetailsScreen extends StatelessWidget {
                             'Flat ${liveSub.flatNumber}',
                             style: const TextStyle(
                               fontSize: 20,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               color: AppColors.navy,
                             ),
                           ),
@@ -280,8 +279,7 @@ class VerificationDetailsScreen extends StatelessWidget {
                   ),
                   _Row(
                     label: 'Submission Timestamp',
-                    value:
-                        AppFormatters.formatDateTime(liveSub.submissionDate),
+                    value: AppFormatters.formatDateTime(liveSub.submissionDate),
                   ),
                   if (liveSub.notes != null)
                     _Row(label: 'Resident Remarks', value: liveSub.notes!),
@@ -344,7 +342,7 @@ class VerificationDetailsScreen extends StatelessWidget {
               ElevatedButton.icon(
                 onPressed: () => _showApproveConfirmation(context),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2E7D32),
+                  backgroundColor: AppColors.success,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(
@@ -384,7 +382,7 @@ class VerificationDetailsScreen extends StatelessWidget {
                   );
                 },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.navy,
+                  backgroundColor: AppColors.blue,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   shape: RoundedRectangleBorder(
@@ -431,7 +429,10 @@ class _Row extends StatelessWidget {
             flex: 2,
             child: Text(
               label,
-              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+              ),
             ),
           ),
           Expanded(

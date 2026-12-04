@@ -14,27 +14,44 @@ class GenerateBillsScreen extends StatefulWidget {
 class _GenerateBillsScreenState extends State<GenerateBillsScreen> {
   final _formKey = GlobalKey<FormState>();
 
-  String _selectedMonth = 'December 2026';
-  DateTime _dueDate = DateTime(2026, 12, 15);
+  final DateTime _today = DateTime.now();
+  late DateTime _selectedBillingDate = DateTime(_today.year, _today.month, 1);
+  late DateTime _dueDate = DateTime(
+    _today.year,
+    _today.month,
+    _today.day < 15 ? 15 : _today.day,
+  );
+  late final List<DateTime> _billingDates = List.generate(
+    4,
+    (index) => DateTime(_today.year, _today.month + index, 1),
+  );
 
-  final _rate2BHKController = TextEditingController(text: '4000');
-  final _rate3BHKController = TextEditingController(text: '5200');
-  final _rate1BHKController = TextEditingController(text: '2800');
+  String get _selectedMonth =>
+      AppFormatters.formatDate(_selectedBillingDate).substring(3);
+
+  final _rate2BHKController = TextEditingController(text: '2800');
+  final _rate1BHKController = TextEditingController(text: '2000');
   final _sinkingFundController = TextEditingController(text: '500');
   final _repairFundController = TextEditingController(text: '300');
   final _parkingFeeController = TextEditingController(text: '500');
 
-  final List<String> _billingMonths = [
-    'December 2026',
-    'January 2027',
-    'February 2027',
-    'March 2027',
-  ];
+  bool _ratesInitialized = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_ratesInitialized) return;
+    final repo = SocietyProvider.read(context);
+    final rates = repo.maintenanceRates;
+    _rate1BHKController.text = '${rates['1BHK'] ?? 2000}';
+    _rate2BHKController.text = '${rates['2BHK'] ?? 2800}';
+    _parkingFeeController.text = '${repo.parkingMaintenanceRate}';
+    _ratesInitialized = true;
+  }
 
   @override
   void dispose() {
     _rate2BHKController.dispose();
-    _rate3BHKController.dispose();
     _rate1BHKController.dispose();
     _sinkingFundController.dispose();
     _repairFundController.dispose();
@@ -43,22 +60,55 @@ class _GenerateBillsScreenState extends State<GenerateBillsScreen> {
   }
 
   Future<void> _selectDueDate() async {
+    final monthStart = DateTime(
+      _selectedBillingDate.year,
+      _selectedBillingDate.month,
+    );
+    final today = DateTime.now();
+    final firstSelectableDate =
+        monthStart.isBefore(DateTime(today.year, today.month, today.day))
+        ? DateTime(today.year, today.month, today.day)
+        : monthStart;
     final picked = await showDatePicker(
       context: context,
       initialDate: _dueDate,
-      firstDate: DateTime(2026, 1, 1),
-      lastDate: DateTime(2028, 12, 31),
+      firstDate: firstSelectableDate,
+      lastDate: DateTime(
+        _selectedBillingDate.year,
+        _selectedBillingDate.month + 1,
+        0,
+      ),
     );
     if (picked != null) {
       setState(() => _dueDate = picked);
     }
   }
 
-  void _generateBills() {
+  Future<void> _generateBills() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Generate monthly bills?'),
+        content: Text(
+          'Create bills for all 140 flats for $_selectedMonth? Existing bills and their saved amounts will not be changed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Generate Bills'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     final base2BHK = double.parse(_rate2BHKController.text.trim());
-    final base3BHK = double.parse(_rate3BHKController.text.trim());
     final base1BHK = double.parse(_rate1BHKController.text.trim());
     final sinking = double.parse(_sinkingFundController.text.trim());
     final repair = double.parse(_repairFundController.text.trim());
@@ -67,16 +117,22 @@ class _GenerateBillsScreenState extends State<GenerateBillsScreen> {
     final repo = SocietyProvider.read(context);
 
     // Call generate on repo
-    repo.generateMonthlyBills(
-      month: _selectedMonth,
-      dueDate: _dueDate,
-      baseRate2BHK: base2BHK,
-      baseRate3BHK: base3BHK,
-      baseRate1BHK: base1BHK,
-      sinkingFund: sinking,
-      repairFund: repair,
-      parkingFee: parking,
-    );
+    try {
+      repo.generateMonthlyBills(
+        month: _selectedMonth,
+        dueDate: _dueDate,
+        baseRate2BHK: base2BHK,
+        baseRate1BHK: base1BHK,
+        sinkingFund: sinking,
+        repairFund: repair,
+        parkingFee: parking,
+      );
+    } on StateError catch (error) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
+      return;
+    }
 
     showDialog(
       context: context,
@@ -85,7 +141,7 @@ class _GenerateBillsScreenState extends State<GenerateBillsScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Row(
           children: [
-            Icon(Icons.check_circle, color: Color(0xFF2E7D32), size: 28),
+            Icon(Icons.check_circle, color: AppColors.success, size: 28),
             SizedBox(width: 10),
             Text('Bills Generated!'),
           ],
@@ -109,16 +165,22 @@ class _GenerateBillsScreenState extends State<GenerateBillsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Total Bills: 140 Flats',
-                      style:
-                          TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                  Text('Due Date: ${AppFormatters.formatDate(_dueDate)}',
-                      style: const TextStyle(fontSize: 12)),
-                  const Text('Status: Generated as Unpaid',
-                      style: TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFFE65100),
-                          fontWeight: FontWeight.w600)),
+                  const Text(
+                    'Total Bills: 140 Flats',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    'Due Date: ${AppFormatters.formatDate(_dueDate)}',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  const Text(
+                    'Status: Generated as Unpaid',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -136,7 +198,7 @@ class _GenerateBillsScreenState extends State<GenerateBillsScreen> {
               Navigator.of(context).pop(); // Back to bill management
             },
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.navy,
+              backgroundColor: AppColors.blue,
               foregroundColor: Colors.white,
             ),
             child: const Text('Done'),
@@ -148,16 +210,23 @@ class _GenerateBillsScreenState extends State<GenerateBillsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // 140 flats breakdown: 70 2BHK, 56 3BHK, 14 1BHK
-    final base2BHK = double.tryParse(_rate2BHKController.text) ?? 4000;
-    final base3BHK = double.tryParse(_rate3BHKController.text) ?? 5200;
-    final base1BHK = double.tryParse(_rate1BHKController.text) ?? 2800;
-    final common = (double.tryParse(_sinkingFundController.text) ?? 500) +
-        (double.tryParse(_repairFundController.text) ?? 300) +
-        (double.tryParse(_parkingFeeController.text) ?? 500) +
-        400; // water
-    final estimatedTotal =
-        (base2BHK * 70) + (base3BHK * 56) + (base1BHK * 14) + (common * 140);
+    final repo = SocietyProvider.of(context);
+    final base2BHK = double.tryParse(_rate2BHKController.text) ?? 2800;
+    final base1BHK = double.tryParse(_rate1BHKController.text) ?? 2000;
+    final rateOverrides = {'1BHK': base1BHK, '2BHK': base2BHK};
+    final sinking = double.tryParse(_sinkingFundController.text) ?? 500;
+    final repair = double.tryParse(_repairFundController.text) ?? 300;
+    final parking = double.tryParse(_parkingFeeController.text) ?? 500;
+    final estimatedTotal = repo.flats.fold<double>(
+      0,
+      (total, flat) =>
+          total +
+          repo.maintenanceAmountForFlat(flat, rateOverrides: rateOverrides) +
+          400 +
+          sinking +
+          repair +
+          repo.parkingAmountForFlat(flat, rateOverride: parking),
+    );
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -186,7 +255,9 @@ class _GenerateBillsScreenState extends State<GenerateBillsScreen> {
                 decoration: BoxDecoration(
                   color: AppColors.blueSoft,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.blue.withValues(alpha: 0.3)),
+                  border: Border.all(
+                    color: AppColors.blue.withValues(alpha: 0.3),
+                  ),
                 ),
                 child: const Row(
                   children: [
@@ -194,7 +265,7 @@ class _GenerateBillsScreenState extends State<GenerateBillsScreen> {
                     SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'This will generate standard monthly maintenance invoices for all 140 flats in the society.',
+                        'Illustrative demo rates only. This creates a bill for each flat using its type, area, parking allocation and saved overrides.',
                         style: TextStyle(
                           fontSize: 12,
                           color: AppColors.navy,
@@ -231,17 +302,37 @@ class _GenerateBillsScreenState extends State<GenerateBillsScreen> {
 
                     const Text(
                       'Billing Month *',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const SizedBox(height: 6),
-                    DropdownButtonFormField<String>(
-                      initialValue: _selectedMonth,
+                    DropdownButtonFormField<DateTime>(
+                      initialValue: _selectedBillingDate,
                       decoration: const InputDecoration(),
-                      items: _billingMonths.map((m) {
-                        return DropdownMenuItem(value: m, child: Text(m));
+                      items: _billingDates.map((date) {
+                        final label = AppFormatters.formatDate(
+                          date,
+                        ).substring(3);
+                        return DropdownMenuItem(
+                          value: date,
+                          child: Text(label),
+                        );
                       }).toList(),
                       onChanged: (val) {
-                        if (val != null) setState(() => _selectedMonth = val);
+                        if (val == null) return;
+                        setState(() {
+                          _selectedBillingDate = val;
+                          final fifteenth = DateTime(val.year, val.month, 15);
+                          final today = DateTime.now();
+                          _dueDate =
+                              fifteenth.isBefore(
+                                DateTime(today.year, today.month, today.day),
+                              )
+                              ? DateTime(today.year, today.month, today.day)
+                              : fifteenth;
+                        });
                       },
                     ),
 
@@ -249,7 +340,10 @@ class _GenerateBillsScreenState extends State<GenerateBillsScreen> {
 
                     const Text(
                       'Payment Due Date *',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     InkWell(
@@ -309,19 +403,13 @@ class _GenerateBillsScreenState extends State<GenerateBillsScreen> {
                     const SizedBox(height: 14),
                     _RateInputField(
                       controller: _rate2BHKController,
-                      label: '2BHK Base Maintenance (70 Flats)',
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    const SizedBox(height: 10),
-                    _RateInputField(
-                      controller: _rate3BHKController,
-                      label: '3BHK Base Maintenance (56 Flats)',
+                      label: '2BHK Base Maintenance',
                       onChanged: (_) => setState(() {}),
                     ),
                     const SizedBox(height: 10),
                     _RateInputField(
                       controller: _rate1BHKController,
-                      label: '1BHK Base Maintenance (14 Flats)',
+                      label: '1BHK Base Maintenance',
                       onChanged: (_) => setState(() {}),
                     ),
                     const SizedBox(height: 16),
@@ -395,8 +483,8 @@ class _GenerateBillsScreenState extends State<GenerateBillsScreen> {
                         Text(
                           AppFormatters.formatCurrency(estimatedTotal),
                           style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF2E7D32),
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.success,
                           ),
                         ),
                       ],
@@ -410,7 +498,7 @@ class _GenerateBillsScreenState extends State<GenerateBillsScreen> {
               ElevatedButton.icon(
                 onPressed: _generateBills,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.navy,
+                  backgroundColor: AppColors.blue,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(
@@ -420,7 +508,10 @@ class _GenerateBillsScreenState extends State<GenerateBillsScreen> {
                 icon: const Icon(Icons.bolt, size: 20),
                 label: Text(
                   'Generate Bills for All 140 Flats ($_selectedMonth)',
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -466,7 +557,10 @@ class _RateInputField extends StatelessWidget {
           ),
           validator: (val) {
             if (val == null || val.trim().isEmpty) return 'Field is required';
-            if (double.tryParse(val.trim()) == null) return 'Invalid number';
+            final amount = double.tryParse(val.trim());
+            if (amount == null || !amount.isFinite || amount < 0) {
+              return 'Enter a non-negative amount';
+            }
             return null;
           },
         ),

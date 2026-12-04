@@ -62,17 +62,17 @@ class _SecretaryTransactionsScreenState
           // Read-only indicator banner
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            color: const Color(0xFFF3E5F5),
+            color: AppColors.blueSoft,
             child: const Row(
               children: [
-                Icon(Icons.shield_outlined, size: 16, color: Color(0xFF7A1CAC)),
+                Icon(Icons.shield_outlined, size: 16, color: AppColors.blue),
                 SizedBox(width: 8),
                 Text(
                   'Secretary View: Read-only audit log',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF4A148C),
+                    color: AppColors.textPrimary,
                   ),
                 ),
               ],
@@ -112,7 +112,9 @@ class _SecretaryTransactionsScreenState
                       final item = filtered[index];
                       ReceiptModel? receipt;
                       if (item.receiptId != null) {
-                        receipt = repo.receipts.cast<ReceiptModel?>().firstWhere(
+                        receipt = repo.receipts
+                            .cast<ReceiptModel?>()
+                            .firstWhere(
                               (r) => r?.id == item.receiptId,
                               orElse: () => null,
                             );
@@ -193,7 +195,7 @@ class _SecretaryTransactionsScreenState
                                   AppFormatters.formatCurrency(item.amount),
                                   style: const TextStyle(
                                     fontSize: 15,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                     color: AppColors.navy,
                                   ),
                                 ),

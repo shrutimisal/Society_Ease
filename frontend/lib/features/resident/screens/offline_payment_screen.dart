@@ -8,10 +8,7 @@ import '../../../data/society_provider.dart';
 class OfflinePaymentScreen extends StatefulWidget {
   final BillModel bill;
 
-  const OfflinePaymentScreen({
-    super.key,
-    required this.bill,
-  });
+  const OfflinePaymentScreen({super.key, required this.bill});
 
   @override
   State<OfflinePaymentScreen> createState() => _OfflinePaymentScreenState();
@@ -81,8 +78,7 @@ class _OfflinePaymentScreenState extends State<OfflinePaymentScreen> {
       return;
     }
 
-    final amount = double.tryParse(_amountController.text.trim()) ??
-        widget.bill.totalAmount;
+    final amount = double.parse(_amountController.text.trim());
     final ref = _referenceController.text.trim();
     final notes = _notesController.text.trim();
 
@@ -103,78 +99,78 @@ class _OfflinePaymentScreenState extends State<OfflinePaymentScreen> {
       context: context,
       barrierDismissible: false,
       builder: (dialogCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Row(
           children: [
             Icon(Icons.hourglass_top, color: Color(0xFF1565C0), size: 28),
             SizedBox(width: 10),
-            Text('Submission Received'),
+            Expanded(child: Text('Submission Received')),
           ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Your offline payment has been submitted for Treasurer verification.',
-              style: TextStyle(fontSize: 14, height: 1.4),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.fieldFill,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.border),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Your offline payment has been submitted for Treasurer verification.',
+                style: TextStyle(fontSize: 14, height: 1.4),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Bill: ${widget.bill.month}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.fieldFill,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Bill: ${widget.bill.month}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  Text(
-                    'Amount: ${AppFormatters.formatCurrency(amount)}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                    Text(
+                      'Amount: ${AppFormatters.formatCurrency(amount)}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  Text(
-                    'Method: $_paymentMethod',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  Text(
-                    'Ref / UTR: $ref',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  Text(
-                    'Status: Pending Verification',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF1565C0),
-                      fontWeight: FontWeight.w700,
+                    Text(
+                      'Method: $_paymentMethod',
+                      style: const TextStyle(fontSize: 12),
                     ),
-                  ),
-                ],
+                    Text(
+                      'Ref / UTR: $ref',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    const Text(
+                      'Status: Pending Verification',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF1565C0),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Important: A confirmed receipt is NOT issued yet. Once the Treasurer verifies this against society bank records, your bill will be marked as paid and the official receipt will be generated.',
-              style: TextStyle(
-                fontSize: 12,
-                color: AppColors.textSecondary,
-                height: 1.4,
+              const SizedBox(height: 12),
+              const Text(
+                'Important: A confirmed receipt is NOT issued yet. Once the Treasurer verifies this against society bank records, your bill will be marked as paid and the official receipt will be generated.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
+                  height: 1.4,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         actions: [
           ElevatedButton(
@@ -183,7 +179,7 @@ class _OfflinePaymentScreenState extends State<OfflinePaymentScreen> {
               Navigator.of(context).pop(); // Back to bill details or bills
             },
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.navy,
+              backgroundColor: AppColors.blue,
               foregroundColor: Colors.white,
             ),
             child: const Text('Understood'),
@@ -229,11 +225,7 @@ class _OfflinePaymentScreenState extends State<OfflinePaymentScreen> {
                 child: const Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      Icons.info_outline,
-                      color: AppColors.navy,
-                      size: 20,
-                    ),
+                    Icon(Icons.info_outline, color: AppColors.navy, size: 20),
                     SizedBox(width: 10),
                     Expanded(
                       child: Text(
@@ -393,8 +385,11 @@ class _OfflinePaymentScreenState extends State<OfflinePaymentScreen> {
                           return 'Amount is required';
                         }
                         final numVal = double.tryParse(val.trim());
-                        if (numVal == null || numVal <= 0) {
+                        if (numVal == null || !numVal.isFinite || numVal <= 0) {
                           return 'Enter a valid amount';
+                        }
+                        if ((numVal - widget.bill.totalAmount).abs() > 0.01) {
+                          return 'Enter the exact bill total';
                         }
                         return null;
                       },
@@ -416,7 +411,8 @@ class _OfflinePaymentScreenState extends State<OfflinePaymentScreen> {
                       controller: _notesController,
                       maxLines: 2,
                       decoration: const InputDecoration(
-                        hintText: 'e.g. Transferred from HDFC A/C ending in 4920',
+                        hintText:
+                            'e.g. Transferred from HDFC A/C ending in 4920',
                       ),
                     ),
                   ],
@@ -428,7 +424,7 @@ class _OfflinePaymentScreenState extends State<OfflinePaymentScreen> {
               ElevatedButton.icon(
                 onPressed: _submitOfflinePayment,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.navy,
+                  backgroundColor: AppColors.blue,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(

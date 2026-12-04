@@ -13,6 +13,7 @@ class AuthTextField extends StatelessWidget {
     this.suffix,
     this.validator,
     this.onFieldSubmitted,
+    this.maxLines = 1,
   });
 
   final TextEditingController controller;
@@ -25,6 +26,7 @@ class AuthTextField extends StatelessWidget {
   final Widget? suffix;
   final String? Function(String?)? validator;
   final ValueChanged<String>? onFieldSubmitted;
+  final int? maxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -33,6 +35,7 @@ class AuthTextField extends StatelessWidget {
       keyboardType: keyboardType,
       textInputAction: textInputAction,
       obscureText: obscureText,
+      maxLines: maxLines,
       autofillHints: autofillHints,
       autocorrect: false,
       enableSuggestions: !obscureText,
@@ -40,7 +43,7 @@ class AuthTextField extends StatelessWidget {
       onFieldSubmitted: onFieldSubmitted,
       style: const TextStyle(
         fontSize: 15,
-        fontWeight: FontWeight.w500,
+        fontWeight: FontWeight.w400,
         height: 1.3,
       ),
       decoration: InputDecoration(

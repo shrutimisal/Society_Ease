@@ -79,8 +79,8 @@ class SecretaryCollectionScreen extends StatelessWidget {
                     value: AppFormatters.formatCurrency(totalCollected),
                     subtitle: '${rate.toStringAsFixed(1)}% collected',
                     icon: Icons.check_circle_outline,
-                    iconColor: const Color(0xFF2E7D32),
-                    iconBgColor: const Color(0xFFE8F5E9),
+                    iconColor: AppColors.success,
+                    iconBgColor: AppColors.successSoft,
                   ),
                 ),
               ],
@@ -114,7 +114,7 @@ class SecretaryCollectionScreen extends StatelessWidget {
                       value: (rate / 100).clamp(0.0, 1.0),
                       minHeight: 12,
                       backgroundColor: AppColors.fieldFill,
-                      color: const Color(0xFF2E7D32),
+                      color: AppColors.success,
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -126,7 +126,7 @@ class SecretaryCollectionScreen extends StatelessWidget {
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFF2E7D32),
+                          color: AppColors.success,
                         ),
                       ),
                       Text(
@@ -242,7 +242,7 @@ class _HeadRow extends StatelessWidget {
                 child: Text(
                   share,
                   style: const TextStyle(
-                    fontSize: 10,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: AppColors.navy,
                   ),

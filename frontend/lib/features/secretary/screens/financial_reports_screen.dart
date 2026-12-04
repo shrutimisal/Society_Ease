@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/currency_formatter.dart';
 import '../../../data/society_provider.dart';
 
 class FinancialReportsScreen extends StatelessWidget {
@@ -20,6 +21,7 @@ class FinancialReportsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final repo = SocietyProvider.of(context);
     final soc = repo.society;
+    final fiscalYear = DateTime.now().year;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -27,7 +29,7 @@ class FinancialReportsScreen extends StatelessWidget {
         backgroundColor: AppColors.surface,
         elevation: 0,
         title: const Text(
-          'Financial & Audit Statements',
+          'Financial Reports',
           style: TextStyle(
             color: AppColors.navy,
             fontSize: 18,
@@ -37,7 +39,10 @@ class FinancialReportsScreen extends StatelessWidget {
         actions: [
           IconButton(
             tooltip: 'Export PDF Statement',
-            icon: const Icon(Icons.picture_as_pdf_outlined, color: AppColors.navy),
+            icon: const Icon(
+              Icons.picture_as_pdf_outlined,
+              color: AppColors.navy,
+            ),
             onPressed: () => _simulateExport(context, 'PDF'),
           ),
         ],
@@ -62,16 +67,25 @@ class FinancialReportsScreen extends StatelessWidget {
                     soc.name,
                     style: const TextStyle(
                       fontSize: 15,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       color: AppColors.navy,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Audited Statement for FY 2026-2027 · Reg: ${soc.registrationNumber}',
+                    'Illustrative demo overview · FY $fiscalYear-${fiscalYear + 1} · Reg: ${soc.registrationNumber}',
                     style: const TextStyle(
                       fontSize: 11,
                       color: AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Demo data only. Charges and example expenses are not actual society statements.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.navy,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
@@ -88,11 +102,11 @@ class FinancialReportsScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: AppColors.border),
               ),
-              child: const Column(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Income & Realization Summary',
+                    'Live collection overview',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
@@ -100,17 +114,36 @@ class FinancialReportsScreen extends StatelessWidget {
                     ),
                   ),
                   SizedBox(height: 14),
-                  _ReportRow(head: 'Maintenance Billings Realized', amount: '₹5,82,400'),
-                  _ReportRow(head: 'Sinking Fund Collections', amount: '₹70,000'),
-                  _ReportRow(head: 'Bank Savings & Fixed Deposit Interest', amount: '₹14,520'),
-                  _ReportRow(head: 'Clubhouse & Amenity Booking Fees', amount: '₹18,000'),
-                  _ReportRow(head: 'Non-Occupancy Charges (Tenants)', amount: '₹22,400'),
+                  _ReportRow(
+                    head: 'Billed to date',
+                    amount: AppFormatters.formatCurrency(
+                      repo.totalBilledAmount,
+                    ),
+                  ),
+                  _ReportRow(
+                    head: 'Confirmed receipts',
+                    amount: AppFormatters.formatCurrency(
+                      repo.totalCollectedAmount,
+                    ),
+                  ),
+                  _ReportRow(
+                    head: 'Outstanding dues',
+                    amount: AppFormatters.formatCurrency(
+                      repo.totalPendingAmount,
+                    ),
+                  ),
+                  _ReportRow(
+                    head: 'Flats with paid status',
+                    amount: '${repo.paidFlatsCount} / ${repo.totalFlatsCount}',
+                  ),
                   Divider(height: 20, color: AppColors.border),
                   _ReportRow(
-                    head: 'Gross Society Revenue',
-                    amount: '₹7,07,320',
+                    head: 'Total confirmed collections',
+                    amount: AppFormatters.formatCurrency(
+                      repo.totalCollectedAmount,
+                    ),
                     isTotal: true,
-                    totalColor: Color(0xFF2E7D32),
+                    totalColor: AppColors.success,
                   ),
                 ],
               ),
@@ -130,7 +163,7 @@ class FinancialReportsScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Operating Expenditures & Outflows',
+                    'Illustrative expense examples',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
@@ -138,13 +171,34 @@ class FinancialReportsScreen extends StatelessWidget {
                     ),
                   ),
                   SizedBox(height: 14),
-                  _ReportRow(head: '24/7 Security Agency Contract', amount: '₹1,40,000'),
-                  _ReportRow(head: 'Common Area Electricity (MSEDCL)', amount: '₹84,200'),
-                  _ReportRow(head: 'Municipal & Water Tanker Charges', amount: '₹62,000'),
-                  _ReportRow(head: 'Lift AMC & Safety Inspection', amount: '₹35,000'),
-                  _ReportRow(head: 'Housekeeping & Garbage Collection', amount: '₹55,000'),
-                  _ReportRow(head: 'Society Manager & Accountant Stipend', amount: '₹48,000'),
-                  _ReportRow(head: 'Garden & Common Area Maintenance', amount: '₹22,000'),
+                  _ReportRow(
+                    head: '24/7 Security Agency Contract',
+                    amount: '₹1,40,000',
+                  ),
+                  _ReportRow(
+                    head: 'Common Area Electricity (MSEDCL)',
+                    amount: '₹84,200',
+                  ),
+                  _ReportRow(
+                    head: 'Municipal & Water Tanker Charges',
+                    amount: '₹62,000',
+                  ),
+                  _ReportRow(
+                    head: 'Lift AMC & Safety Inspection',
+                    amount: '₹35,000',
+                  ),
+                  _ReportRow(
+                    head: 'Housekeeping & Garbage Collection',
+                    amount: '₹55,000',
+                  ),
+                  _ReportRow(
+                    head: 'Society Manager & Accountant Stipend',
+                    amount: '₹48,000',
+                  ),
+                  _ReportRow(
+                    head: 'Garden & Common Area Maintenance',
+                    amount: '₹22,000',
+                  ),
                   Divider(height: 20, color: AppColors.border),
                   _ReportRow(
                     head: 'Total Operating Expenses',
@@ -164,7 +218,9 @@ class FinancialReportsScreen extends StatelessWidget {
               decoration: BoxDecoration(
                 color: AppColors.blueSoft,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.blue.withValues(alpha: 0.3)),
+                border: Border.all(
+                  color: AppColors.blue.withValues(alpha: 0.3),
+                ),
               ),
               child: const Column(
                 children: [
@@ -179,7 +235,7 @@ class FinancialReportsScreen extends StatelessWidget {
                     head: 'Accumulated Sinking Fund Reserve (FD)',
                     amount: '₹42,80,000',
                     isTotal: true,
-                    totalColor: Color(0xFF0D7C66),
+                    totalColor: AppColors.success,
                   ),
                 ],
               ),
@@ -188,12 +244,15 @@ class FinancialReportsScreen extends StatelessWidget {
             const SizedBox(height: 20),
 
             ElevatedButton.icon(
-              onPressed: () => _simulateExport(context, 'Audited Balance Sheet PDF'),
+              onPressed: () =>
+                  _simulateExport(context, 'Audited Balance Sheet PDF'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.navy,
+                backgroundColor: AppColors.blue,
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               icon: const Icon(Icons.download, size: 18),
               label: const Text(
@@ -242,8 +301,10 @@ class _ReportRow extends StatelessWidget {
             amount,
             style: TextStyle(
               fontSize: isTotal ? 15 : 13,
-              fontWeight: isTotal ? FontWeight.w800 : FontWeight.w600,
-              color: totalColor ?? (isTotal ? AppColors.navy : AppColors.textPrimary),
+              fontWeight: isTotal ? FontWeight.w700 : FontWeight.w600,
+              color:
+                  totalColor ??
+                  (isTotal ? AppColors.navy : AppColors.textPrimary),
             ),
           ),
         ],

@@ -63,6 +63,8 @@ class ResidentBillCard extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(
                   'Bill No: ${bill.billNumber}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.textSecondary,
@@ -70,55 +72,65 @@ class ResidentBillCard extends StatelessWidget {
                 ),
                 const Divider(height: 20, color: AppColors.border),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          isUnpaid ? 'Due Date' : 'Paid Date',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.textSecondary,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isUnpaid ? 'Due Date' : 'Paid Date',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textSecondary,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          isUnpaid
-                              ? AppFormatters.formatDate(bill.dueDate)
-                              : (bill.paidDate != null
-                                  ? AppFormatters.formatDate(bill.paidDate!)
-                                  : 'Completed'),
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: bill.status == 'overdue'
-                                ? AppColors.error
-                                : AppColors.textPrimary,
+                          const SizedBox(height: 2),
+                          Text(
+                            isUnpaid
+                                ? AppFormatters.formatDate(bill.dueDate)
+                                : (bill.paidDate != null
+                                      ? AppFormatters.formatDate(bill.paidDate!)
+                                      : 'Completed'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: bill.status == 'overdue'
+                                  ? AppColors.error
+                                  : AppColors.textPrimary,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        const Text(
-                          'Total Amount',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: AppColors.textSecondary,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          const Text(
+                            'Total Amount',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textSecondary,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          AppFormatters.formatCurrency(bill.totalAmount),
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.navy,
+                          const SizedBox(height: 2),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              AppFormatters.formatCurrency(bill.totalAmount),
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.navy,
+                              ),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -130,7 +142,7 @@ class ResidentBillCard extends StatelessWidget {
                     child: FilledButton(
                       onPressed: onPayNow,
                       style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.navy,
+                        backgroundColor: AppColors.blue,
                         foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),

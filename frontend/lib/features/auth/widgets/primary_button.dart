@@ -22,16 +22,16 @@ class PrimaryButton extends StatelessWidget {
       child: FilledButton(
         onPressed: loading ? null : onPressed,
         style: FilledButton.styleFrom(
-          backgroundColor: AppColors.navy,
+          backgroundColor: AppColors.blue,
           foregroundColor: Colors.white,
-          disabledBackgroundColor: AppColors.navy.withValues(alpha: 0.72),
+          disabledBackgroundColor: AppColors.blue.withValues(alpha: 0.72),
           disabledForegroundColor: Colors.white,
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
           textStyle: const TextStyle(
-            fontSize: 16,
+            fontSize: 15,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.2,
           ),

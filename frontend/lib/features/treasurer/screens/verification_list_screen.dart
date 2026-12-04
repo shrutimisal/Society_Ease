@@ -39,10 +39,12 @@ class _VerificationListScreenState extends State<VerificationListScreen>
     final pending = allSubmissions
         .where((s) => s.status == 'pending_verification')
         .toList();
-    final approved =
-        allSubmissions.where((s) => s.status == 'approved').toList();
-    final rejected =
-        allSubmissions.where((s) => s.status == 'rejected').toList();
+    final approved = allSubmissions
+        .where((s) => s.status == 'approved')
+        .toList();
+    final rejected = allSubmissions
+        .where((s) => s.status == 'rejected')
+        .toList();
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -63,7 +65,10 @@ class _VerificationListScreenState extends State<VerificationListScreen>
           unselectedLabelColor: AppColors.textSecondary,
           indicatorColor: AppColors.navy,
           indicatorWeight: 3,
-          labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          labelStyle: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 13,
+          ),
           tabs: [
             Tab(text: 'Pending (${pending.length})'),
             Tab(text: 'Approved (${approved.length})'),
@@ -77,7 +82,8 @@ class _VerificationListScreenState extends State<VerificationListScreen>
           _buildSubmissionsList(
             pending,
             emptyTitle: 'No Pending Verifications',
-            emptyMessage: 'All offline payments have been reviewed and resolved.',
+            emptyMessage:
+                'All offline payments have been reviewed and resolved.',
           ),
           _buildSubmissionsList(
             approved,
@@ -150,8 +156,8 @@ class _VerificationCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
@@ -174,50 +180,65 @@ class _VerificationCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          submission.residentName,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.navy,
+                        Expanded(
+                          child: Text(
+                            submission.residentName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.navy,
+                            ),
                           ),
                         ),
                       ],
                     ),
+                    const SizedBox(height: 8),
                     StatusBadge(status: submission.status),
                   ],
                 ),
                 const SizedBox(height: 10),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${submission.paymentMethod} · Ref: ${submission.referenceNumber}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.textPrimary,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${submission.paymentMethod} · Ref: ${submission.referenceNumber}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.textPrimary,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Paid: ${AppFormatters.formatDate(submission.paymentDate)} · Submitted: ${AppFormatters.formatDateTime(submission.submissionDate)}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.textSecondary,
+                          const SizedBox(height: 2),
+                          Text(
+                            'Paid: ${AppFormatters.formatDate(submission.paymentDate)} · Submitted: ${AppFormatters.formatDateTime(submission.submissionDate)}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textSecondary,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                    Text(
-                      AppFormatters.formatCurrency(submission.amount),
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.navy,
+                    const SizedBox(width: 8),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        AppFormatters.formatCurrency(submission.amount),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navy,
+                        ),
                       ),
                     ),
                   ],

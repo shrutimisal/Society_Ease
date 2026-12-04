@@ -1,8 +1,19 @@
 const mongoose = require('mongoose');
 
+const resolveAutoIndex = (environment = process.env) => {
+  const configured = environment.MONGODB_AUTO_INDEX;
+  if (configured === 'true') return true;
+  if (configured === 'false') return false;
+  if (configured !== undefined) {
+    throw new Error('MONGODB_AUTO_INDEX must be "true" or "false"');
+  }
+  return environment.NODE_ENV !== 'production';
+};
+
 const connectDB = async ({
   exitOnFailure = true,
-  autoIndex = process.env.NODE_ENV !== 'production',
+  autoIndex = resolveAutoIndex(),
+  autoCreate = true,
   serverSelectionTimeoutMS = 10000,
 } = {}) => {
   const mongoUri = process.env.MONGODB_URI;
@@ -17,10 +28,24 @@ const connectDB = async ({
   }
 
   try {
-    const connection = await mongoose.connect(mongoUri, {
+    const databaseName = process.env.MONGODB_DB_NAME;
+    const uriDatabaseName = decodeURIComponent(
+      new URL(mongoUri).pathname.replace(/^\/+/, '')
+    );
+    if (databaseName && uriDatabaseName && databaseName !== uriDatabaseName) {
+      throw new Error('MONGODB_DB_NAME must match the database name in MONGODB_URI');
+    }
+
+    const connectionOptions = {
       autoIndex,
+      autoCreate,
       serverSelectionTimeoutMS,
       socketTimeoutMS: 45000,
+    };
+    if (databaseName) connectionOptions.dbName = databaseName;
+
+    const connection = await mongoose.connect(mongoUri, {
+      ...connectionOptions,
     });
 
     console.log(`MongoDB Connected: ${connection.connection.host}`);
@@ -35,3 +60,4 @@ const connectDB = async ({
 };
 
 module.exports = connectDB;
+module.exports.resolveAutoIndex = resolveAutoIndex;

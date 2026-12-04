@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 
-/// Compact residential mark: a small building group on a navy tile.
+/// Compact residential mark: a small building group on a black tile.
 class SocietyMark extends StatelessWidget {
   const SocietyMark({super.key, this.size = 72});
 
@@ -31,7 +31,7 @@ class _SkylinePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final building = Paint()..color = Colors.white;
-    final window = Paint()..color = AppColors.navy.withValues(alpha: 0.85);
+    final window = Paint()..color = AppColors.blue;
     final width = size.width;
     final height = size.height;
 
@@ -54,11 +54,26 @@ class _SkylinePainter extends CustomPainter {
     );
 
     final windows = <Rect>[
-      Rect.fromLTWH(width * 0.455, height * 0.38, width * 0.035, height * 0.035),
+      Rect.fromLTWH(
+        width * 0.455,
+        height * 0.38,
+        width * 0.035,
+        height * 0.035,
+      ),
       Rect.fromLTWH(width * 0.51, height * 0.38, width * 0.035, height * 0.035),
-      Rect.fromLTWH(width * 0.455, height * 0.46, width * 0.035, height * 0.035),
+      Rect.fromLTWH(
+        width * 0.455,
+        height * 0.46,
+        width * 0.035,
+        height * 0.035,
+      ),
       Rect.fromLTWH(width * 0.51, height * 0.46, width * 0.035, height * 0.035),
-      Rect.fromLTWH(width * 0.455, height * 0.54, width * 0.035, height * 0.035),
+      Rect.fromLTWH(
+        width * 0.455,
+        height * 0.54,
+        width * 0.035,
+        height * 0.035,
+      ),
       Rect.fromLTWH(width * 0.51, height * 0.54, width * 0.035, height * 0.035),
     ];
 

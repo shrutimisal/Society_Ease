@@ -51,13 +51,13 @@ class SecretaryProfileScreen extends StatelessWidget {
                 children: [
                   const CircleAvatar(
                     radius: 36,
-                    backgroundColor: Color(0xFFF3E5F5),
+                    backgroundColor: AppColors.blueSoft,
                     child: Text(
                       'AD',
                       style: TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w700,
-                        color: Color(0xFF7A1CAC),
+                        color: AppColors.blue,
                       ),
                     ),
                   ),
@@ -77,15 +77,15 @@ class SecretaryProfileScreen extends StatelessWidget {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF3E5F5),
+                      color: AppColors.blueSoft,
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: const Text(
-                      'Secretary · Managing Committee (Read-Only)',
+                      'Secretary · Governance & Rate Configuration',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
-                        color: Color(0xFF7A1CAC),
+                        color: AppColors.blue,
                       ),
                     ),
                   ),
@@ -104,7 +104,7 @@ class SecretaryProfileScreen extends StatelessWidget {
                   ),
                   const _Row(
                     label: 'System Privileges',
-                    value: 'Read-Only (No Bill/Verification Edits)',
+                    value: 'Rates: editable · Payment verification: Treasurer',
                   ),
                 ],
               ),
@@ -133,10 +133,7 @@ class SecretaryProfileScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   _Row(label: 'Society Name', value: soc.name),
-                  _Row(
-                    label: 'Registration No',
-                    value: soc.registrationNumber,
-                  ),
+                  _Row(label: 'Registration No', value: soc.registrationNumber),
                   _Row(label: 'Total Flats', value: '${soc.totalFlats} Flats'),
                   _Row(label: 'Treasurer', value: soc.treasurerName),
                 ],
@@ -206,18 +203,28 @@ class _Row extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+              ),
+            ),
           ),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.navy,
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              value,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.navy,
+              ),
             ),
           ),
         ],

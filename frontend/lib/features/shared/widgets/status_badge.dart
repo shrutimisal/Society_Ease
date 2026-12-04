@@ -1,14 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_colors.dart';
+
 class StatusBadge extends StatelessWidget {
   final String status;
   final bool isLarge;
 
-  const StatusBadge({
-    super.key,
-    required this.status,
-    this.isLarge = false,
-  });
+  const StatusBadge({super.key, required this.status, this.isLarge = false});
 
   @override
   Widget build(BuildContext context) {
@@ -23,41 +21,41 @@ class StatusBadge extends StatelessWidget {
       case 'paid':
       case 'approved':
       case 'completed':
-        bg = const Color(0xFFE8F5E9);
-        fg = const Color(0xFF2E7D32);
+        bg = AppColors.successSoft;
+        fg = AppColors.success;
         label = normStatus == 'approved'
             ? 'Approved'
             : (normStatus == 'completed' ? 'Completed' : 'Paid');
         icon = Icons.check_circle_outline;
         break;
       case 'unpaid':
-        bg = const Color(0xFFFFF3E0);
-        fg = const Color(0xFFE65100);
+        bg = AppColors.fieldFill;
+        fg = AppColors.textSecondary;
         label = 'Unpaid';
         icon = Icons.schedule;
         break;
       case 'pending_verification':
       case 'pending':
-        bg = const Color(0xFFE3F2FD);
-        fg = const Color(0xFF1565C0);
-        label = 'Pending Verification';
+        bg = AppColors.blueSoft;
+        fg = AppColors.blue;
+        label = 'Pending';
         icon = Icons.hourglass_top_outlined;
         break;
       case 'overdue':
-        bg = const Color(0xFFFFEBEE);
-        fg = const Color(0xFFC62828);
+        bg = AppColors.errorSoft;
+        fg = AppColors.error;
         label = 'Overdue';
         icon = Icons.error_outline;
         break;
       case 'rejected':
-        bg = const Color(0xFFFFEBEE);
-        fg = const Color(0xFFC62828);
+        bg = AppColors.errorSoft;
+        fg = AppColors.error;
         label = 'Rejected';
         icon = Icons.cancel_outlined;
         break;
       default:
-        bg = const Color(0xFFECEFF1);
-        fg = const Color(0xFF455A64);
+        bg = AppColors.fieldFill;
+        fg = AppColors.textSecondary;
         label = status;
     }
 

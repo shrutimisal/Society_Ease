@@ -19,6 +19,7 @@ class BillModel {
   DateTime? paidDate;
   String? paymentRef;
   String? receiptId;
+  String? parkingReceiptId;
 
   BillModel({
     required this.id,
@@ -41,6 +42,7 @@ class BillModel {
     this.paidDate,
     this.paymentRef,
     this.receiptId,
+    this.parkingReceiptId,
   });
 
   BillModel copyWith({
@@ -64,6 +66,7 @@ class BillModel {
     DateTime? paidDate,
     String? paymentRef,
     String? receiptId,
+    String? parkingReceiptId,
   }) {
     return BillModel(
       id: id ?? this.id,
@@ -86,6 +89,7 @@ class BillModel {
       paidDate: paidDate ?? this.paidDate,
       paymentRef: paymentRef ?? this.paymentRef,
       receiptId: receiptId ?? this.receiptId,
+      parkingReceiptId: parkingReceiptId ?? this.parkingReceiptId,
     );
   }
 }

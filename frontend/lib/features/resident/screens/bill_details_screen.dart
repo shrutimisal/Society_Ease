@@ -13,10 +13,7 @@ import 'receipt_details_screen.dart';
 class BillDetailsScreen extends StatelessWidget {
   final BillModel bill;
 
-  const BillDetailsScreen({
-    super.key,
-    required this.bill,
-  });
+  const BillDetailsScreen({super.key, required this.bill});
 
   @override
   Widget build(BuildContext context) {
@@ -29,7 +26,8 @@ class BillDetailsScreen extends StatelessWidget {
 
     final isPaid = liveBill.status == 'paid';
     final isPending = liveBill.status == 'pending_verification';
-    final isUnpaid = liveBill.status == 'unpaid' || liveBill.status == 'overdue';
+    final isUnpaid =
+        liveBill.status == 'unpaid' || liveBill.status == 'overdue';
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -81,7 +79,10 @@ class BillDetailsScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   _DetailRow(label: 'Flat Number', value: liveBill.flatNumber),
                   const SizedBox(height: 8),
-                  _DetailRow(label: 'Resident Name', value: liveBill.residentName),
+                  _DetailRow(
+                    label: 'Resident Name',
+                    value: liveBill.residentName,
+                  ),
                   const SizedBox(height: 8),
                   _DetailRow(
                     label: 'Billing Cycle',
@@ -105,7 +106,7 @@ class BillDetailsScreen extends StatelessWidget {
                     _DetailRow(
                       label: 'Payment Cleared On',
                       value: AppFormatters.formatDate(liveBill.paidDate!),
-                      valueColor: const Color(0xFF2E7D32),
+                      valueColor: AppColors.success,
                     ),
                   ],
                 ],
@@ -150,10 +151,22 @@ class BillDetailsScreen extends StatelessWidget {
                     label: 'Repair & Major Maintenance Fund',
                     amount: liveBill.repairFund,
                   ),
-                  _ChargeRow(
-                    label: 'Parking Space Allotment',
-                    amount: liveBill.parkingCharges,
-                  ),
+                  if (liveBill.parkingCharges > 0)
+                    _ChargeRow(
+                      label: 'Parking Maintenance',
+                      amount: liveBill.parkingCharges,
+                    )
+                  else
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 6),
+                      child: Text(
+                        'Parking maintenance · Not applicable',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
                   if (liveBill.lateFee > 0)
                     _ChargeRow(
                       label: 'Late Payment Fee',
@@ -176,7 +189,7 @@ class BillDetailsScreen extends StatelessWidget {
                         AppFormatters.formatCurrency(liveBill.totalAmount),
                         style: const TextStyle(
                           fontSize: 20,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: AppColors.navy,
                         ),
                       ),
@@ -247,7 +260,7 @@ class BillDetailsScreen extends StatelessWidget {
                   );
                 },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.navy,
+                  backgroundColor: AppColors.blue,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(
@@ -286,8 +299,12 @@ class BillDetailsScreen extends StatelessWidget {
             ] else if (isPaid) ...[
               ElevatedButton.icon(
                 onPressed: () {
-                  final receipt = repo.receipts.cast<ReceiptModel?>().firstWhere(
-                        (r) => r?.billId == liveBill.id,
+                  final receipt = repo.receipts
+                      .cast<ReceiptModel?>()
+                      .firstWhere(
+                        (r) =>
+                            r?.billId == liveBill.id &&
+                            r?.receiptType == 'maintenance',
                         orElse: () => null,
                       );
                   if (receipt != null) {
@@ -305,7 +322,7 @@ class BillDetailsScreen extends StatelessWidget {
                   }
                 },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2E7D32),
+                  backgroundColor: AppColors.success,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(
@@ -331,11 +348,7 @@ class _DetailRow extends StatelessWidget {
   final String value;
   final Color? valueColor;
 
-  const _DetailRow({
-    required this.label,
-    required this.value,
-    this.valueColor,
-  });
+  const _DetailRow({required this.label, required this.value, this.valueColor});
 
   @override
   Widget build(BuildContext context) {
@@ -344,10 +357,7 @@ class _DetailRow extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(
-            fontSize: 13,
-            color: AppColors.textSecondary,
-          ),
+          style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
         ),
         Text(
           value,

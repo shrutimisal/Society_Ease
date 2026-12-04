@@ -2,16 +2,23 @@ const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert');
 const mongoose = require('mongoose');
 
-require('dotenv').config({ quiet: true });
+require('dotenv').config({ path: '.env', quiet: true });
 
 const app = require('../../src/app');
 const connectDB = require('../../src/config/database');
+const {
+  assertSafeLiveDatabaseEnvironment,
+} = require('./liveDbPreflight');
 
 describe('[Integration - Live Database] MongoDB Connectivity & Health Tests', () => {
   let server;
   let baseUrl;
+  const liveTestsEnabled = process.env.RUN_LIVE_DB_TESTS === 'true';
 
   before(async () => {
+    if (!liveTestsEnabled) return;
+    assertSafeLiveDatabaseEnvironment();
+
     await new Promise((resolve) => {
       server = app.listen(0, () => {
         const port = server.address().port;
@@ -31,22 +38,17 @@ describe('[Integration - Live Database] MongoDB Connectivity & Health Tests', ()
   });
 
   test('connects to live MongoDB database and GET /api/v1/health returns 200', async (t) => {
-    if (!process.env.MONGODB_URI) {
-      t.skip('Skipped: MONGODB_URI is not configured (no live database available)');
-      return;
-    }
-
-    if (process.env.RUN_LIVE_DB_TESTS !== 'true') {
+    if (!liveTestsEnabled) {
       t.skip(
-        'Skipped: Live database integration tests disabled (set RUN_LIVE_DB_TESTS=true to run against MongoDB)'
+        'Skipped: live database tests are disabled (set RUN_LIVE_DB_TESTS=true with the isolated test environment)'
       );
       return;
     }
 
-    // Genuine connection failures must fail the test — never catch and swallow errors
     await connectDB({
       exitOnFailure: false,
       autoIndex: false,
+      autoCreate: false,
       serverSelectionTimeoutMS: 5000,
     });
 

@@ -107,11 +107,13 @@ class RoleSelectionScreen extends StatelessWidget {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                'Real authentication and role assignment will be implemented in the backend. For testing this prototype, select any role below to experience its workflow and navigation.',
+                                'This development-only shortcut bypasses backend sign-in and opens sample in-memory data. It never authenticates you or changes a society membership. Enable it explicitly with ENABLE_DEMO_MODE=true in a debug build.',
                                 style: TextStyle(
                                   fontSize: 13,
                                   height: 1.4,
-                                  color: AppColors.textPrimary.withValues(alpha: 0.85),
+                                  color: AppColors.textPrimary.withValues(
+                                    alpha: 0.85,
+                                  ),
                                 ),
                               ),
                             ],
@@ -152,13 +154,14 @@ class RoleSelectionScreen extends StatelessWidget {
                   _RoleCard(
                     role: UserRole.treasurer,
                     icon: Icons.account_balance_outlined,
-                    accentColor: const Color(0xFF0D7C66),
+                    accentColor: AppColors.blue,
                     title: 'Treasurer',
                     userName: 'Vikram Mehta (Flat B-101)',
                     tag: 'Financial Management',
                     description:
                         'Manage society finances across all 140 flats, verify offline payments (Approve or Reject with mandatory reason), generate monthly billing cycles, view collection reports and transaction ledger.',
-                    badgeText: '${repo.pendingVerificationCount} Pending Verifications',
+                    badgeText:
+                        '${repo.pendingVerificationCount} Pending Verifications',
                     onSelect: () => _selectRole(context, UserRole.treasurer),
                   ),
                   const SizedBox(height: 16),
@@ -167,13 +170,13 @@ class RoleSelectionScreen extends StatelessWidget {
                   _RoleCard(
                     role: UserRole.secretary,
                     icon: Icons.shield_outlined,
-                    accentColor: const Color(0xFF7A1CAC),
+                    accentColor: AppColors.blue,
                     title: 'Secretary',
                     userName: 'Anita Desai (Flat C-303)',
-                    tag: 'Read-Only Governance',
+                    tag: 'Rate Configuration',
                     description:
-                        'Access society-wide collection statistics, flat-wise payment statuses, pending defaulter lists, financial health statements and audit history. Strictly read-only access (no bill generation or payment verification controls).',
-                    badgeText: 'Read-Only Access',
+                        'Review collection statistics, flat-wise dues, reports and audit history, and edit maintenance and parking rates. Payment verification remains with the Treasurer.',
+                    badgeText: 'Rate Configuration Access',
                     onSelect: () => _selectRole(context, UserRole.secretary),
                   ),
 
@@ -280,21 +283,25 @@ class _RoleCard extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: accentColor.withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  tag,
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: accentColor,
+                              Flexible(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: accentColor.withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    tag,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: accentColor,
+                                    ),
                                   ),
                                 ),
                               ),

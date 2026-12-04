@@ -234,6 +234,19 @@ describe('[Unit] Bill Model Tests', () => {
       () => Bill.replaceOne({ _id: bill._id }, { totalAmount: 1 }),
       /replaceOne is not permitted/
     );
+
+    await assert.rejects(
+      () => Bill.updateOne({ _id: bill._id }, { $set: { totalAmount: 1 } }),
+      /totalAmount.*immutable/
+    );
+    await assert.rejects(
+      () =>
+        Bill.updateOne(
+          { _id: bill._id },
+          { $set: { 'chargeBreakdown.parking': 1 } }
+        ),
+      /chargeBreakdown.*immutable/
+    );
   });
 });
 
@@ -537,6 +550,7 @@ describe('[Unit] Receipt Model Tests', () => {
       flat: flatId,
       bill: billId,
       payment: paymentId,
+      chargeType: 'maintenance',
       receiptNumber: 'REC-202611-0001',
       amountReceived: 3650,
       paymentDate: new Date('2026-11-20'),
@@ -569,6 +583,7 @@ describe('[Unit] Receipt Model Tests', () => {
       flat: flatId,
       bill: billId,
       payment: paymentId,
+      chargeType: 'maintenance',
       receiptNumber: 'REC-IMMUTABLE',
       amountReceived: 3650,
       paymentDate: new Date('2026-11-20'),
@@ -595,11 +610,23 @@ describe('[Unit] Receipt Model Tests', () => {
     );
   });
 
-  test('verifies unique receiptNumber, 1-to-1 references, and query indexes', () => {
-    assert.strictEqual(Receipt.schema.path('bill').options.unique, true);
-    assert.strictEqual(Receipt.schema.path('payment').options.unique, true);
+  test('verifies unique receipt numbers, typed receipt references, and query indexes', () => {
+    assert.strictEqual(Receipt.schema.path('bill').options.unique, undefined);
+    assert.strictEqual(Receipt.schema.path('payment').options.unique, undefined);
 
     const indexes = Receipt.schema.indexes();
+    const chargeTypeUniqueIdx = indexes.find(
+      ([fields]) =>
+        fields.bill === 1 &&
+        fields.payment === 1 &&
+        fields.chargeType === 1
+    );
+    assert.ok(chargeTypeUniqueIdx);
+    assert.strictEqual(chargeTypeUniqueIdx[1].unique, true);
+    assert.strictEqual(
+      chargeTypeUniqueIdx[1].name,
+      'bill_payment_charge_type_unique'
+    );
     const societyReceiptIdx = indexes.find(
       ([fields]) => fields.society === 1 && fields.receiptNumber === 1
     );

@@ -4,6 +4,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../data/society_provider.dart';
 import '../../resident/screens/notifications_screen.dart';
+import '../../shared/screens/maintenance_configuration_screen.dart';
 import '../../shared/widgets/metric_card.dart';
 import 'secretary_collection_screen.dart';
 import 'secretary_transactions_screen.dart';
@@ -11,10 +12,7 @@ import 'secretary_transactions_screen.dart';
 class SecretaryDashboardScreen extends StatelessWidget {
   final Function(int) onTabChange;
 
-  const SecretaryDashboardScreen({
-    super.key,
-    required this.onTabChange,
-  });
+  const SecretaryDashboardScreen({super.key, required this.onTabChange});
 
   @override
   Widget build(BuildContext context) {
@@ -44,17 +42,17 @@ class SecretaryDashboardScreen extends StatelessWidget {
             ),
             Text(
               'Anita Desai · Flat C-303 (Read-Only Governance)',
-              style: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 12,
-              ),
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
             ),
           ],
         ),
         actions: [
           IconButton(
             tooltip: 'Notices & Alerts',
-            icon: const Icon(Icons.notifications_outlined, color: AppColors.navy),
+            icon: const Icon(
+              Icons.notifications_outlined,
+              color: AppColors.navy,
+            ),
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const NotificationsScreen()),
@@ -68,40 +66,38 @@ class SecretaryDashboardScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Read-Only Security Notice Card
+            // Secretary governance and configuration permissions.
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: const Color(0xFFF3E5F5),
+                color: AppColors.blueSoft,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFCE93D8)),
+                border: Border.all(
+                  color: AppColors.blue.withValues(alpha: 0.25),
+                ),
               ),
               child: const Row(
                 children: [
-                  Icon(
-                    Icons.shield_outlined,
-                    color: Color(0xFF7A1CAC),
-                    size: 22,
-                  ),
+                  Icon(Icons.shield_outlined, color: AppColors.blue, size: 22),
                   SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Executive Read-Only Access',
+                          'Secretary Governance Access',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
-                            color: Color(0xFF4A148C),
+                            color: AppColors.textPrimary,
                           ),
                         ),
                         SizedBox(height: 2),
                         Text(
-                          'As Society Secretary, you have full visibility into financial collections, flat dues, and audit trails without payment editing or approval powers.',
+                          'Review collections and audit trails, and configure maintenance and parking rates. Payment verification remains with the Treasurer.',
                           style: TextStyle(
                             fontSize: 11,
-                            color: Color(0xFF6A1B9A),
+                            color: AppColors.textSecondary,
                             height: 1.35,
                           ),
                         ),
@@ -123,8 +119,8 @@ class SecretaryDashboardScreen extends StatelessWidget {
                     value: AppFormatters.formatCurrency(totalCollected),
                     subtitle: '${collectionRate.toStringAsFixed(1)}% recovery',
                     icon: Icons.account_balance,
-                    iconColor: const Color(0xFF2E7D32),
-                    iconBgColor: const Color(0xFFE8F5E9),
+                    iconColor: AppColors.success,
+                    iconBgColor: AppColors.successSoft,
                     onTap: () {
                       Navigator.of(context).push(
                         MaterialPageRoute(
@@ -169,9 +165,36 @@ class SecretaryDashboardScreen extends StatelessWidget {
                     value: '$unpaidFlats',
                     subtitle: 'Requires notice tracking',
                     icon: Icons.person_off_outlined,
-                    iconColor: const Color(0xFFE65100),
-                    iconBgColor: const Color(0xFFFFF3E0),
+                    iconColor: AppColors.error,
+                    iconBgColor: AppColors.errorSoft,
                     onTap: () => onTabChange(2),
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: MetricCard(
+                    title: 'Total Billed',
+                    value: AppFormatters.formatCurrency(repo.totalBilledAmount),
+                    subtitle: 'Across billing cycles',
+                    icon: Icons.receipt_long_outlined,
+                    iconColor: AppColors.navy,
+                    iconBgColor: AppColors.blueSoft,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: MetricCard(
+                    title: 'Overdue Bills',
+                    value: '${repo.overdueBillCount}',
+                    subtitle: 'Past their due date',
+                    icon: Icons.event_busy_outlined,
+                    iconColor: AppColors.error,
+                    iconBgColor: const Color(0xFFFFEBEE),
                   ),
                 ),
               ],
@@ -237,6 +260,17 @@ class SecretaryDashboardScreen extends StatelessWidget {
                 );
               },
             ),
+            const SizedBox(height: 8),
+            _NavOptionTile(
+              icon: Icons.tune,
+              title: 'Maintenance & Parking Configuration',
+              subtitle: 'Edit category, area, default and flat-specific rates.',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const MaintenanceConfigurationScreen(),
+                ),
+              ),
+            ),
 
             const SizedBox(height: 24),
 
@@ -269,23 +303,31 @@ class SecretaryDashboardScreen extends StatelessWidget {
                 ),
                 child: Column(
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
                           'Wing $wing ($paid/$total Paid)',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
                             color: AppColors.navy,
                           ),
                         ),
+                        const SizedBox(height: 4),
                         Text(
                           'Dues: ${AppFormatters.formatCurrency(dues)}',
+                          textAlign: TextAlign.right,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: dues > 0 ? AppColors.error : const Color(0xFF2E7D32),
+                            color: dues > 0
+                                ? AppColors.error
+                                : AppColors.success,
                           ),
                         ),
                       ],
@@ -295,8 +337,10 @@ class SecretaryDashboardScreen extends StatelessWidget {
                       value: rate / 100,
                       backgroundColor: AppColors.fieldFill,
                       color: rate >= 80
-                          ? const Color(0xFF2E7D32)
-                          : (rate >= 50 ? AppColors.blue : const Color(0xFFE65100)),
+                          ? AppColors.success
+                          : (rate >= 50
+                                ? AppColors.blue
+                                : const Color(0xFFE65100)),
                       minHeight: 6,
                       borderRadius: BorderRadius.circular(3),
                     ),

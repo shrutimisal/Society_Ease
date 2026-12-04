@@ -6,6 +6,7 @@ const {
   requireSocietyScope,
 } = require('../../middleware/societyAuth.middleware');
 const societyController = require('./society.controller');
+const financeRoutes = require('../finance/finance.routes');
 
 const router = express.Router();
 
@@ -49,6 +50,14 @@ router.patch(
   requireSocietyScope,
   requireRole('admin'),
   societyController.updateMember
+);
+
+router.use(
+  '/:societyId',
+  requireAuth,
+  requireActiveMembership('societyId'),
+  requireSocietyScope,
+  financeRoutes
 );
 
 module.exports = router;

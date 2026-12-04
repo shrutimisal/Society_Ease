@@ -3,6 +3,7 @@
 .env
 .env.*
 !.env.example
+!backend/.env.test.example
 
 # Node
 node_modules/

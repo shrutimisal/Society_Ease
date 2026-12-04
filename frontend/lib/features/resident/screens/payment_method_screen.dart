@@ -11,10 +11,7 @@ import 'receipt_details_screen.dart';
 class PaymentMethodScreen extends StatefulWidget {
   final BillModel bill;
 
-  const PaymentMethodScreen({
-    super.key,
-    required this.bill,
-  });
+  const PaymentMethodScreen({super.key, required this.bill});
 
   @override
   State<PaymentMethodScreen> createState() => _PaymentMethodScreenState();
@@ -25,6 +22,17 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
   bool _isProcessing = false;
 
   void _proceedPayment() {
+    final bill = SocietyProvider.read(context).bills.firstWhere(
+      (item) => item.id == widget.bill.id,
+      orElse: () => widget.bill,
+    );
+    if (bill.status != 'unpaid' && bill.status != 'overdue') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This bill is no longer payable.')),
+      );
+      return;
+    }
+
     if (_selectedMethod == 'offline') {
       Navigator.of(context).push(
         MaterialPageRoute(
@@ -41,6 +49,7 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (bottomContext) {
         String methodName;
@@ -80,7 +89,11 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
                           color: AppColors.blueSoft,
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Icon(methodIcon, color: AppColors.navy, size: 22),
+                        child: Icon(
+                          methodIcon,
+                          color: AppColors.navy,
+                          size: 22,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Text(
@@ -123,7 +136,7 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
                           AppFormatters.formatCurrency(widget.bill.totalAmount),
                           style: const TextStyle(
                             fontSize: 18,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: AppColors.navy,
                           ),
                         ),
@@ -155,7 +168,7 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
               ),
               const SizedBox(height: 16),
               const Text(
-                'Prototype Simulation: In production, this opens the verified payment gateway (e.g. Razorpay / Cashfree / BillDesk). Clicking "Complete Mock Payment" simulates an instant successful clearance and generates an official confirmed receipt.',
+                'Demo simulation only. No payment gateway or credentials are used. Choose a result to test the payment workflow; a real gateway can be connected through backend APIs later.',
                 style: TextStyle(
                   fontSize: 12,
                   color: AppColors.textSecondary,
@@ -166,10 +179,10 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
               ElevatedButton(
                 onPressed: () {
                   Navigator.of(bottomContext).pop();
-                  _executeMockPayment(methodName);
+                  _executeMockPayment(methodName, succeeds: true);
                 },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.navy,
+                  backgroundColor: AppColors.blue,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   shape: RoundedRectangleBorder(
@@ -177,9 +190,16 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
                   ),
                 ),
                 child: const Text(
-                  'Complete Mock Payment',
+                  'Simulate Successful Payment',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.of(bottomContext).pop();
+                  _executeMockPayment(methodName, succeeds: false);
+                },
+                child: const Text('Simulate Failed Payment'),
               ),
             ],
           ),
@@ -188,28 +208,59 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
     );
   }
 
-  void _executeMockPayment(String method) {
+  void _executeMockPayment(String method, {required bool succeeds}) {
     setState(() => _isProcessing = true);
 
     Future.delayed(const Duration(milliseconds: 600), () {
       if (!mounted) return;
       final repo = SocietyProvider.read(context);
+      if (!succeeds) {
+        setState(() => _isProcessing = false);
+        showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Payment not completed'),
+            content: const Text(
+              'The demo payment was declined. No bill, payment history or receipt was changed.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Try Again'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
       final ref =
           'SIM-${DateTime.now().year}${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
 
-      repo.payBillOnline(
-        billId: widget.bill.id,
-        method: method,
-        transactionRef: ref,
-      );
+      try {
+        repo.payBillOnline(
+          billId: widget.bill.id,
+          method: method,
+          transactionRef: ref,
+        );
+      } on StateError catch (error) {
+        setState(() => _isProcessing = false);
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+        return;
+      }
 
       setState(() => _isProcessing = false);
 
       // Find created receipt
       final receipt = repo.receipts.cast<ReceiptModel?>().firstWhere(
-            (r) => r?.billId == widget.bill.id,
-            orElse: () => null,
-          );
+        (r) => r?.billId == widget.bill.id && r?.receiptType == 'maintenance',
+        orElse: () => null,
+      );
+      final parkingReceipt = repo.receipts.cast<ReceiptModel?>().firstWhere(
+        (r) => r?.billId == widget.bill.id && r?.receiptType == 'parking',
+        orElse: () => null,
+      );
 
       showDialog(
         context: context,
@@ -220,7 +271,7 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
           ),
           title: const Row(
             children: [
-              Icon(Icons.check_circle, color: Color(0xFF2E7D32), size: 28),
+              Icon(Icons.check_circle, color: AppColors.success, size: 28),
               SizedBox(width: 10),
               Text('Payment Successful!'),
             ],
@@ -242,9 +293,15 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
                   color: AppColors.navy,
                 ),
               ),
+              if (receipt != null) ...[
+                const SizedBox(height: 8),
+                Text('Maintenance receipt: ${receipt.receiptNumber}'),
+              ],
+              if (parkingReceipt != null)
+                Text('Parking receipt: ${parkingReceipt.receiptNumber}'),
               const SizedBox(height: 8),
               const Text(
-                'Your official society receipt has been generated and is available immediately.',
+                'This is a simulated demo payment, not a payment-gateway transaction. Separate receipts are available in your receipt history.',
                 style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
               ),
             ],
@@ -268,10 +325,23 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
                   );
                 },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.navy,
+                  backgroundColor: AppColors.blue,
                   foregroundColor: Colors.white,
                 ),
                 child: const Text('View Receipt'),
+              ),
+            if (parkingReceipt != null)
+              TextButton(
+                onPressed: () {
+                  Navigator.of(dialogCtx).pop();
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          ReceiptDetailsScreen(receipt: parkingReceipt),
+                    ),
+                  );
+                },
+                child: const Text('View Parking Receipt'),
               ),
           ],
         ),
@@ -339,9 +409,42 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
                     AppFormatters.formatCurrency(widget.bill.totalAmount),
                     style: const TextStyle(
                       fontSize: 22,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       color: AppColors.navy,
                     ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 20),
+
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                children: [
+                  _PaymentSummaryRow(
+                    label: 'Maintenance & society charges',
+                    amount:
+                        widget.bill.totalAmount - widget.bill.parkingCharges,
+                  ),
+                  if (widget.bill.parkingCharges > 0) ...[
+                    const SizedBox(height: 8),
+                    _PaymentSummaryRow(
+                      label: 'Parking maintenance',
+                      amount: widget.bill.parkingCharges,
+                    ),
+                  ],
+                  const Divider(height: 24),
+                  _PaymentSummaryRow(
+                    label: 'Total payable',
+                    amount: widget.bill.totalAmount,
+                    isTotal: true,
                   ),
                 ],
               ),
@@ -401,8 +504,7 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
             _MethodOption(
               id: 'offline',
               title: 'Pay Offline & Submit Reference / UTR',
-              subtitle:
-                  'NEFT / RTGS, Cheque drop, Direct UPI transfer or Cash',
+              subtitle: 'NEFT / RTGS, Cheque drop, Direct UPI transfer or Cash',
               icon: Icons.assignment_turned_in_outlined,
               isSelected: _selectedMethod == 'offline',
               onSelect: () => setState(() => _selectedMethod = 'offline'),
@@ -416,14 +518,20 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
               decoration: BoxDecoration(
                 color: AppColors.blueSoft,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.blue.withValues(alpha: 0.3)),
+                border: Border.all(
+                  color: AppColors.blue.withValues(alpha: 0.3),
+                ),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Row(
                     children: [
-                      Icon(Icons.account_balance, size: 18, color: AppColors.navy),
+                      Icon(
+                        Icons.account_balance,
+                        size: 18,
+                        color: AppColors.navy,
+                      ),
                       SizedBox(width: 8),
                       Text(
                         'Society Official Bank Details',
@@ -453,7 +561,7 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
             ElevatedButton(
               onPressed: _isProcessing ? null : _proceedPayment,
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.navy,
+                backgroundColor: AppColors.blue,
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 shape: RoundedRectangleBorder(
@@ -527,9 +635,7 @@ class _MethodOption extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: isSelected
-                        ? AppColors.navy
-                        : AppColors.blueSoft,
+                    color: isSelected ? AppColors.navy : AppColors.blueSoft,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Icon(
@@ -547,8 +653,9 @@ class _MethodOption extends StatelessWidget {
                         title,
                         style: TextStyle(
                           fontSize: 14,
-                          fontWeight:
-                              isSelected ? FontWeight.w700 : FontWeight.w600,
+                          fontWeight: isSelected
+                              ? FontWeight.w700
+                              : FontWeight.w600,
                           color: AppColors.navy,
                         ),
                       ),
@@ -579,6 +686,43 @@ class _MethodOption extends StatelessWidget {
   }
 }
 
+class _PaymentSummaryRow extends StatelessWidget {
+  const _PaymentSummaryRow({
+    required this.label,
+    required this.amount,
+    this.isTotal = false,
+  });
+
+  final String label;
+  final double amount;
+  final bool isTotal;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: isTotal ? 15 : 13,
+            fontWeight: isTotal ? FontWeight.w700 : FontWeight.w400,
+            color: isTotal ? AppColors.navy : AppColors.textSecondary,
+          ),
+        ),
+        Text(
+          AppFormatters.formatCurrency(amount),
+          style: TextStyle(
+            fontSize: isTotal ? 18 : 14,
+            fontWeight: FontWeight.w700,
+            color: AppColors.navy,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _BankInfoLine extends StatelessWidget {
   final String label;
   final String value;
@@ -594,7 +738,10 @@ class _BankInfoLine extends StatelessWidget {
         children: [
           Text(
             '$label:',
-            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+            ),
           ),
           SelectableText(
             value,

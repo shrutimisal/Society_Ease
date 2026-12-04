@@ -8,10 +8,7 @@ import '../../../data/society_provider.dart';
 class ReceiptDetailsScreen extends StatelessWidget {
   final ReceiptModel receipt;
 
-  const ReceiptDetailsScreen({
-    super.key,
-    required this.receipt,
-  });
+  const ReceiptDetailsScreen({super.key, required this.receipt});
 
   void _simulateAction(BuildContext context, String action) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -35,6 +32,8 @@ class ReceiptDetailsScreen extends StatelessWidget {
         elevation: 0,
         title: const Text(
           'Official Society Receipt',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: AppColors.navy,
             fontSize: 18,
@@ -85,7 +84,7 @@ class ReceiptDetailsScreen extends StatelessWidget {
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             fontSize: 16,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: AppColors.navy,
                             letterSpacing: -0.2,
                           ),
@@ -117,17 +116,21 @@ class ReceiptDetailsScreen extends StatelessWidget {
                   const SizedBox(height: 12),
 
                   // Receipt Badge & Numbers
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'MAINTENANCE RECEIPT',
+                          Text(
+                            receipt.receiptType == 'parking'
+                                ? 'PARKING MAINTENANCE RECEIPT'
+                                : 'MAINTENANCE RECEIPT',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 12,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               color: AppColors.navy,
                               letterSpacing: 0.8,
                             ),
@@ -143,26 +146,29 @@ class ReceiptDetailsScreen extends StatelessWidget {
                           ),
                         ],
                       ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          const Text(
-                            'Date of Issue',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textSecondary,
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            const Text(
+                              'Date of Issue',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            AppFormatters.formatDate(receipt.date),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textPrimary,
+                            const SizedBox(height: 2),
+                            Text(
+                              AppFormatters.formatDate(receipt.date),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -182,6 +188,12 @@ class ReceiptDetailsScreen extends StatelessWidget {
                     value: 'Flat ${receipt.flatNumber}',
                     isBold: true,
                   ),
+                  if (receipt.parkingNumber != null)
+                    _ReceiptRow(
+                      label: 'Parking Space:',
+                      value: receipt.parkingNumber!,
+                      isBold: true,
+                    ),
                   _ReceiptRow(
                     label: 'Against Bill Number:',
                     value: receipt.billNumber,
@@ -197,6 +209,10 @@ class ReceiptDetailsScreen extends StatelessWidget {
                   _ReceiptRow(
                     label: 'Bank Reference / UTR:',
                     value: receipt.referenceNumber,
+                  ),
+                  const _ReceiptRow(
+                    label: 'Payment Status:',
+                    value: 'Paid · Confirmed',
                   ),
 
                   const SizedBox(height: 16),
@@ -218,15 +234,19 @@ class ReceiptDetailsScreen extends StatelessWidget {
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 3),
                       child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            entry.key,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.textSecondary,
+                          Expanded(
+                            child: Text(
+                              entry.key,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              ),
                             ),
                           ),
+                          const SizedBox(width: 8),
                           Text(
                             AppFormatters.formatCurrency(entry.value),
                             style: const TextStyle(
@@ -245,14 +265,15 @@ class ReceiptDetailsScreen extends StatelessWidget {
                   const SizedBox(height: 8),
 
                   // Total Amount & Words
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    runSpacing: 4,
                     children: [
                       const Text(
                         'TOTAL RECEIVED',
                         style: TextStyle(
                           fontSize: 14,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: AppColors.navy,
                         ),
                       ),
@@ -260,8 +281,8 @@ class ReceiptDetailsScreen extends StatelessWidget {
                         AppFormatters.formatCurrency(receipt.amount),
                         style: const TextStyle(
                           fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF2E7D32),
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.success,
                         ),
                       ),
                     ],
@@ -279,9 +300,8 @@ class ReceiptDetailsScreen extends StatelessWidget {
                   const SizedBox(height: 28),
 
                   // Signature / Authorized Stamp
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -289,7 +309,7 @@ class ReceiptDetailsScreen extends StatelessWidget {
                           vertical: 6,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFE8F5E9),
+                          color: AppColors.successSoft,
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(color: const Color(0xFFA5D6A7)),
                         ),
@@ -299,20 +319,25 @@ class ReceiptDetailsScreen extends StatelessWidget {
                             Icon(
                               Icons.verified,
                               size: 16,
-                              color: Color(0xFF2E7D32),
+                              color: AppColors.success,
                             ),
                             SizedBox(width: 6),
-                            Text(
-                              'DIGITALLY VERIFIED',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF2E7D32),
+                            Flexible(
+                              child: Text(
+                                'DIGITALLY VERIFIED',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.success,
+                                ),
                               ),
                             ),
                           ],
                         ),
                       ),
+                      const SizedBox(height: 12),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
@@ -327,7 +352,7 @@ class ReceiptDetailsScreen extends StatelessWidget {
                           const Text(
                             'Authorized Signatory (Treasurer)',
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: 11,
                               color: AppColors.textSecondary,
                             ),
                           ),
@@ -345,7 +370,7 @@ class ReceiptDetailsScreen extends StatelessWidget {
             ElevatedButton.icon(
               onPressed: () => _simulateAction(context, 'Download PDF Receipt'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.navy,
+                backgroundColor: AppColors.blue,
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(

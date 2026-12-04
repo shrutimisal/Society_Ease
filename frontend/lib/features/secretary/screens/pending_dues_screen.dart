@@ -30,9 +30,7 @@ class _PendingDuesScreenState extends State<PendingDuesScreen> {
   @override
   Widget build(BuildContext context) {
     final repo = SocietyProvider.of(context);
-    final allDefaulters = repo.flats
-        .where((f) => f.currentDue > 0)
-        .toList()
+    final allDefaulters = repo.flats.where((f) => f.currentDue > 0).toList()
       ..sort((a, b) => b.currentDue.compareTo(a.currentDue));
 
     final filtered = allDefaulters.where((f) {
@@ -40,8 +38,7 @@ class _PendingDuesScreenState extends State<PendingDuesScreen> {
       return true;
     }).toList();
 
-    final totalOutstanding =
-        filtered.fold(0.0, (sum, f) => sum + f.currentDue);
+    final totalOutstanding = filtered.fold(0.0, (sum, f) => sum + f.currentDue);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -71,7 +68,8 @@ class _PendingDuesScreenState extends State<PendingDuesScreen> {
                       child: MetricCard(
                         title: 'Total Overdue Exposure',
                         value: AppFormatters.formatCurrency(totalOutstanding),
-                        subtitle: '${filtered.length} Flats with outstanding dues',
+                        subtitle:
+                            '${filtered.length} Flats with outstanding dues',
                         icon: Icons.warning_amber_rounded,
                         iconColor: AppColors.error,
                         iconBgColor: const Color(0xFFFFEBEE),
@@ -100,12 +98,17 @@ class _PendingDuesScreenState extends State<PendingDuesScreen> {
                         return Padding(
                           padding: const EdgeInsets.only(right: 6),
                           child: ChoiceChip(
-                            label: Text(w == 'All' ? 'All ($count)' : 'Wing $w ($count)'),
+                            label: Text(
+                              w == 'All' ? 'All ($count)' : 'Wing $w ($count)',
+                            ),
                             selected: isSel,
-                            onSelected: (_) => setState(() => _selectedWing = w),
+                            onSelected: (_) =>
+                                setState(() => _selectedWing = w),
                             selectedColor: AppColors.navy,
                             labelStyle: TextStyle(
-                              color: isSel ? Colors.white : AppColors.textPrimary,
+                              color: isSel
+                                  ? Colors.white
+                                  : AppColors.textPrimary,
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
                             ),
@@ -155,7 +158,7 @@ class _PendingDuesScreenState extends State<PendingDuesScreen> {
                                   flat.flatNumber,
                                   style: const TextStyle(
                                     fontSize: 12,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                     color: Color(0xFFC62828),
                                   ),
                                 ),
@@ -192,7 +195,7 @@ class _PendingDuesScreenState extends State<PendingDuesScreen> {
                                   AppFormatters.formatCurrency(flat.currentDue),
                                   style: const TextStyle(
                                     fontSize: 15,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                     color: AppColors.error,
                                   ),
                                 ),

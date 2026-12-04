@@ -141,9 +141,7 @@ class _FilterChip extends StatelessWidget {
       ),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-        side: BorderSide(
-          color: isSelected ? AppColors.navy : AppColors.border,
-        ),
+        side: BorderSide(color: isSelected ? AppColors.navy : AppColors.border),
       ),
     );
   }
@@ -162,10 +160,14 @@ class _PaymentItemCard extends StatelessWidget {
     ReceiptModel? receipt;
     if (hasReceipt) {
       receipt = repo.receipts.cast<ReceiptModel?>().firstWhere(
-            (r) => r?.id == payment.receiptId,
-            orElse: () => null,
-          );
+        (r) => r?.id == payment.receiptId,
+        orElse: () => null,
+      );
     }
+    final parkingReceipt = repo.receipts.cast<ReceiptModel?>().firstWhere(
+      (r) => r?.billId == payment.billId && r?.receiptType == 'parking',
+      orElse: () => null,
+    );
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -180,73 +182,87 @@ class _PaymentItemCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: payment.isOffline
-                            ? const Color(0xFFFFF3E0)
-                            : AppColors.blueSoft,
-                        borderRadius: BorderRadius.circular(8),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: payment.isOffline
+                              ? AppColors.fieldFill
+                              : AppColors.blueSoft,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(
+                          payment.isOffline
+                              ? Icons.account_balance_outlined
+                              : Icons.credit_card_outlined,
+                          size: 16,
+                          color: payment.isOffline
+                              ? AppColors.textSecondary
+                              : AppColors.navy,
+                        ),
                       ),
-                      child: Icon(
-                        payment.isOffline
-                            ? Icons.account_balance_outlined
-                            : Icons.credit_card_outlined,
-                        size: 16,
-                        color: payment.isOffline
-                            ? const Color(0xFFE65100)
-                            : AppColors.navy,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          payment.method,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.navy,
+                          ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      payment.method,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navy,
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 8),
                 StatusBadge(status: payment.status),
               ],
             ),
             const SizedBox(height: 12),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Ref / UTR: ${payment.referenceNumber}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.textPrimary,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Ref / UTR: ${payment.referenceNumber}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      AppFormatters.formatDate(payment.date),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
+                      const SizedBox(height: 3),
+                      Text(
+                        AppFormatters.formatDate(payment.date),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-                Text(
-                  AppFormatters.formatCurrency(payment.amount),
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.navy,
+                const SizedBox(width: 8),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    AppFormatters.formatCurrency(payment.amount),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.navy,
+                    ),
                   ),
                 ),
               ],
@@ -319,6 +335,24 @@ class _PaymentItemCard extends StatelessWidget {
                     'View Receipt',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                   ),
+                ),
+              ),
+            ],
+            if (parkingReceipt != null) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            ReceiptDetailsScreen(receipt: parkingReceipt),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.local_parking, size: 16),
+                  label: const Text('View Parking Receipt'),
                 ),
               ),
             ],

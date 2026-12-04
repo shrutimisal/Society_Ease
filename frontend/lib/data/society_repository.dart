@@ -9,6 +9,22 @@ import 'models/payment_model.dart';
 import 'models/receipt_model.dart';
 import 'models/society_model.dart';
 
+class AreaMaintenanceRate {
+  const AreaMaintenanceRate({
+    required this.minimumAreaSqFt,
+    this.maximumAreaSqFt,
+    required this.amount,
+  });
+
+  final int minimumAreaSqFt;
+  final int? maximumAreaSqFt;
+  final double amount;
+
+  bool appliesTo(int area) =>
+      area >= minimumAreaSqFt &&
+      (maximumAreaSqFt == null || area <= maximumAreaSqFt!);
+}
+
 class SocietyRepository extends ChangeNotifier {
   SocietyRepository() {
     _initializeData();
@@ -41,6 +57,12 @@ class SocietyRepository extends ChangeNotifier {
   final List<OfflineSubmissionModel> _offlineSubmissions = [];
   final List<ReceiptModel> _receipts = [];
   final List<SocietyNotificationModel> _notifications = [];
+  final Map<String, double> _maintenanceRates = {'1BHK': 2000, '2BHK': 2800};
+  final Map<String, double> _flatMaintenanceOverrides = {};
+  final Map<String, double> _parkingOverrides = {};
+  List<AreaMaintenanceRate> _areaMaintenanceRates = [];
+  double _defaultMaintenanceRate = 3000;
+  double _parkingMaintenanceRate = 500;
 
   List<FlatModel> get flats => List.unmodifiable(_flats);
   List<BillModel> get bills => List.unmodifiable(_bills);
@@ -50,6 +72,107 @@ class SocietyRepository extends ChangeNotifier {
   List<ReceiptModel> get receipts => List.unmodifiable(_receipts);
   List<SocietyNotificationModel> get notifications =>
       List.unmodifiable(_notifications);
+  Map<String, double> get maintenanceRates =>
+      Map.unmodifiable(_maintenanceRates);
+  Map<String, double> get flatMaintenanceOverrides =>
+      Map.unmodifiable(_flatMaintenanceOverrides);
+  Map<String, double> get parkingOverrides =>
+      Map.unmodifiable(_parkingOverrides);
+  List<AreaMaintenanceRate> get areaMaintenanceRates =>
+      List.unmodifiable(_areaMaintenanceRates);
+  double get defaultMaintenanceRate => _defaultMaintenanceRate;
+  double get parkingMaintenanceRate => _parkingMaintenanceRate;
+
+  double maintenanceAmountForFlat(
+    FlatModel flat, {
+    Map<String, double>? rateOverrides,
+  }) {
+    final flatOverride =
+        _flatMaintenanceOverrides[flat.flatNumber] ?? flat.maintenanceOverride;
+    if (flatOverride != null) return flatOverride;
+
+    for (final slab in _areaMaintenanceRates) {
+      if (slab.appliesTo(flat.carpetAreaSqFt)) return slab.amount;
+    }
+
+    return rateOverrides?[flat.type] ??
+        _maintenanceRates[flat.type] ??
+        _defaultMaintenanceRate;
+  }
+
+  double parkingAmountForFlat(FlatModel flat, {double? rateOverride}) {
+    if (!flat.hasParking) return 0;
+    return _parkingOverrides[flat.flatNumber] ??
+        flat.parkingMaintenanceOverride ??
+        rateOverride ??
+        _parkingMaintenanceRate;
+  }
+
+  void saveMaintenanceConfiguration({
+    required Map<String, double> ratesByType,
+    required double defaultRate,
+    required List<AreaMaintenanceRate> areaRates,
+    required double parkingRate,
+    required String flatNumber,
+    required double? flatMaintenanceOverride,
+    required double? flatParkingOverride,
+  }) {
+    final flat = _flats.firstWhere(
+      (item) => item.flatNumber == flatNumber,
+      orElse: () => throw ArgumentError.value(flatNumber, 'flatNumber'),
+    );
+    if (!defaultRate.isFinite ||
+        !parkingRate.isFinite ||
+        defaultRate < 0 ||
+        parkingRate < 0 ||
+        ratesByType.values.any((rate) => !rate.isFinite || rate < 0) ||
+        areaRates.any(
+          (slab) =>
+              slab.minimumAreaSqFt < 0 ||
+              (slab.maximumAreaSqFt != null &&
+                  slab.maximumAreaSqFt! < slab.minimumAreaSqFt) ||
+              !slab.amount.isFinite ||
+              slab.amount < 0,
+        ) ||
+        (flatMaintenanceOverride != null &&
+            (!flatMaintenanceOverride.isFinite ||
+                flatMaintenanceOverride < 0)) ||
+        (flatParkingOverride != null &&
+            (!flatParkingOverride.isFinite || flatParkingOverride < 0))) {
+      throw ArgumentError('Maintenance amounts and area ranges must be valid.');
+    }
+    final sortedAreaRates = List.of(areaRates)
+      ..sort((a, b) => a.minimumAreaSqFt.compareTo(b.minimumAreaSqFt));
+    for (var index = 1; index < sortedAreaRates.length; index++) {
+      final previous = sortedAreaRates[index - 1];
+      final current = sortedAreaRates[index];
+      if (previous.maximumAreaSqFt == null ||
+          current.minimumAreaSqFt <= previous.maximumAreaSqFt!) {
+        throw ArgumentError('Area maintenance ranges cannot overlap.');
+      }
+    }
+
+    _maintenanceRates
+      ..clear()
+      ..addAll(ratesByType);
+    _defaultMaintenanceRate = defaultRate;
+    _areaMaintenanceRates = sortedAreaRates;
+    _parkingMaintenanceRate = parkingRate;
+
+    if (flatMaintenanceOverride == null) {
+      _flatMaintenanceOverrides.remove(flatNumber);
+    } else {
+      _flatMaintenanceOverrides[flatNumber] = flatMaintenanceOverride;
+    }
+    if (flatParkingOverride == null) {
+      _parkingOverrides.remove(flatNumber);
+    } else {
+      _parkingOverrides[flatNumber] = flatParkingOverride;
+    }
+    flat.maintenanceOverride = flatMaintenanceOverride;
+    flat.parkingMaintenanceOverride = flatParkingOverride;
+    notifyListeners();
+  }
 
   // -------------------------------------------------------------
   // INITIALIZATION WITH REALISTIC DUMMY DATA (~140 FLATS)
@@ -75,18 +198,69 @@ class SocietyRepository extends ChangeNotifier {
 
   void _generateFlats() {
     final firstNames = [
-      'Rahul', 'Vikram', 'Anita', 'Sunita', 'Rajesh', 'Priya', 'Amit',
-      'Rohan', 'Deepa', 'Arvind', 'Kavita', 'Suresh', 'Manish', 'Neha',
-      'Pooja', 'Sanjay', 'Alok', 'Sneha', 'Meera', 'Ramesh', 'Swati',
-      'Gaurav', 'Divya', 'Anand', 'Shweta', 'Nikhil', 'Tanvi', 'Abhishek',
-      'Kiran', 'Preeti', 'Kunal', 'Jyoti', 'Tarun', 'Ananya', 'Varun',
+      'Rahul',
+      'Vikram',
+      'Anita',
+      'Sunita',
+      'Rajesh',
+      'Priya',
+      'Amit',
+      'Rohan',
+      'Deepa',
+      'Arvind',
+      'Kavita',
+      'Suresh',
+      'Manish',
+      'Neha',
+      'Pooja',
+      'Sanjay',
+      'Alok',
+      'Sneha',
+      'Meera',
+      'Ramesh',
+      'Swati',
+      'Gaurav',
+      'Divya',
+      'Anand',
+      'Shweta',
+      'Nikhil',
+      'Tanvi',
+      'Abhishek',
+      'Kiran',
+      'Preeti',
+      'Kunal',
+      'Jyoti',
+      'Tarun',
+      'Ananya',
+      'Varun',
     ];
 
     final lastNames = [
-      'Sharma', 'Mehta', 'Desai', 'Patel', 'Gupta', 'Iyer', 'Joshi',
-      'Verma', 'Nair', 'Rao', 'Shah', 'Menon', 'Kulkarni', 'Bhat',
-      'Reddy', 'Agarwal', 'Chopra', 'Malhotra', 'Bose', 'Pandey',
-      'Shinde', 'Jadhav', 'Pawar', 'Mishra', 'Trivedi',
+      'Sharma',
+      'Mehta',
+      'Desai',
+      'Patel',
+      'Gupta',
+      'Iyer',
+      'Joshi',
+      'Verma',
+      'Nair',
+      'Rao',
+      'Shah',
+      'Menon',
+      'Kulkarni',
+      'Bhat',
+      'Reddy',
+      'Agarwal',
+      'Chopra',
+      'Malhotra',
+      'Bose',
+      'Pandey',
+      'Shinde',
+      'Jadhav',
+      'Pawar',
+      'Mishra',
+      'Trivedi',
     ];
 
     final wings = ['A', 'B', 'C', 'D'];
@@ -112,11 +286,13 @@ class SocietyRepository extends ChangeNotifier {
             nameIndex++;
           }
 
-          final is3BHK = flatSeq == 3 || flatSeq == 4;
           final is1BHK = flatSeq == 5;
-          final type = is3BHK ? '3BHK' : (is1BHK ? '1BHK' : '2BHK');
-          final carpetArea = is3BHK ? 1150 : (is1BHK ? 600 : 850);
-          final parkingSlot = 'P-$wing${floor * 10 + flatSeq}';
+          final type = is1BHK ? '1BHK' : '2BHK';
+          final carpetArea = is1BHK
+              ? 570 + floor * 15
+              : 780 + floor * 20 + flatSeq * 5;
+          final hasParking = is1BHK ? floor.isEven : (floor + flatSeq) % 4 != 0;
+          final parkingSlot = hasParking ? 'P-$wing-${floor}0$flatSeq' : '';
 
           _flats.add(
             FlatModel(
@@ -130,8 +306,9 @@ class SocietyRepository extends ChangeNotifier {
               contactPhone: '+91 98${(20000000 + nameIndex * 137) % 99999999}',
               contactEmail:
                   '${residentName.toLowerCase().replaceAll(' ', '.')}@example.com',
-              occupancyStatus:
-                  (floor == 3 && flatSeq == 2) ? 'Tenant' : 'Owner Occupied',
+              occupancyStatus: (floor == 3 && flatSeq == 2)
+                  ? 'Tenant'
+                  : 'Owner Occupied',
               parkingSlot: parkingSlot,
               currentDue: 0.0,
               paymentStatus: 'paid',
@@ -144,40 +321,36 @@ class SocietyRepository extends ChangeNotifier {
 
   void _generateSeedBillsAndPayments() {
     final now = DateTime.now();
-    final issueNov = DateTime(now.year, now.month, 1);
-    final dueNov = DateTime(now.year, now.month, 15);
+    final issueDate = DateTime(now.year, now.month, 1);
+    final dueDate = DateTime(now.year, now.month, 15);
+    final currentMonth = AppFormatters.formatDate(issueDate).substring(3);
+    final lastDay = DateTime(now.year, now.month + 1, 0).day;
+    final billingPeriod = '01 $currentMonth - $lastDay $currentMonth';
+    final isPastDue = dueDate.isBefore(DateTime(now.year, now.month, now.day));
 
-    // Bill cycles for current month
     for (int i = 0; i < _flats.length; i++) {
       final flat = _flats[i];
-      final is3BHK = flat.type == '3BHK';
-      final is1BHK = flat.type == '1BHK';
-
-      final maint = is3BHK ? 3500.0 : (is1BHK ? 2000.0 : 2800.0);
+      final maint = maintenanceAmountForFlat(flat);
       final water = 400.0;
       final sinking = 500.0;
       final repair = 300.0;
-      final parking = 500.0;
+      final parking = parkingAmountForFlat(flat);
       final total = maint + water + sinking + repair + parking;
 
-      final billId = 'bill_nov_${flat.id}';
+      final billId = 'bill_current_${flat.id}';
       final billNo =
           'SE-${now.year}-${now.month.toString().padLeft(2, '0')}-${(i + 1).toString().padLeft(3, '0')}';
 
-      // Status distribution:
-      // A-402: Unpaid (Our demo resident)
-      // A-203, B-304, C-102: Pending Offline Verification
-      // Next ~30 flats: Unpaid or overdue
-      // The rest: Paid
       String status;
       DateTime? paidDate;
       String? paymentRef;
       String? receiptId;
+      String? parkingReceiptId;
 
       if (flat.flatNumber == 'A-402') {
-        status = 'unpaid';
+        status = isPastDue ? 'overdue' : 'unpaid';
         flat.currentDue = total;
-        flat.paymentStatus = 'unpaid';
+        flat.paymentStatus = status;
       } else if (flat.flatNumber == 'A-203' ||
           flat.flatNumber == 'B-304' ||
           flat.flatNumber == 'C-102') {
@@ -185,18 +358,18 @@ class SocietyRepository extends ChangeNotifier {
         flat.currentDue = total;
         flat.paymentStatus = 'pending_verification';
       } else if (i % 5 == 0) {
-        status = 'unpaid';
+        status = isPastDue ? 'overdue' : 'unpaid';
         flat.currentDue = total;
-        flat.paymentStatus = 'unpaid';
-      } else if (i % 17 == 0) {
-        status = 'overdue';
-        flat.currentDue = total + 200; // includes late fee
-        flat.paymentStatus = 'overdue';
+        flat.paymentStatus = status;
       } else {
         status = 'paid';
-        paidDate = DateTime(now.year, now.month, 7 + (i % 5));
-        paymentRef = 'UPI/${now.year}${now.month}08/${100000 + i * 47}';
-        receiptId = 'rec_nov_${flat.id}';
+        paidDate = DateTime(now.year, now.month, 1 + (i % now.day));
+        paymentRef =
+            'UPI/${now.year}${now.month.toString().padLeft(2, '0')}${paidDate.day.toString().padLeft(2, '0')}/${100000 + i * 47}';
+        receiptId = 'rec_current_${flat.id}';
+        parkingReceiptId = flat.hasParking
+            ? 'rec_current_parking_${flat.id}'
+            : null;
         flat.currentDue = 0.0;
         flat.paymentStatus = 'paid';
 
@@ -208,29 +381,50 @@ class SocietyRepository extends ChangeNotifier {
                 'REC-${now.year}-${now.month.toString().padLeft(2, '0')}-${(i + 1).toString().padLeft(3, '0')}',
             billId: billId,
             billNumber: billNo,
-            paymentId: 'pay_nov_${flat.id}',
+            paymentId: 'pay_current_${flat.id}',
             flatNumber: flat.flatNumber,
             residentName: flat.residentName,
-            amount: total,
-            amountInWords: AppFormatters.numberToWords(total),
+            amount: total - parking,
+            amountInWords: AppFormatters.numberToWords(total - parking),
             date: paidDate,
             paymentMode: 'UPI AutoPay',
             referenceNumber: paymentRef,
-            billingPeriod:
-                '01 ${AppFormatters.formatDate(issueNov).substring(3)} - 30 ${AppFormatters.formatDate(issueNov).substring(3)}',
+            billingPeriod: billingPeriod,
             chargesBreakdown: {
               'Society Maintenance': maint,
               'Water Charges': water,
               'Sinking Fund': sinking,
               'Repair & Maintenance': repair,
-              'Parking Charges': parking,
             },
           ),
         );
+        if (parkingReceiptId != null) {
+          _receipts.add(
+            ReceiptModel(
+              id: parkingReceiptId,
+              receiptNumber:
+                  'REC-${now.year}-${now.month.toString().padLeft(2, '0')}-P${(i + 1).toString().padLeft(3, '0')}',
+              billId: billId,
+              billNumber: billNo,
+              paymentId: 'pay_current_${flat.id}',
+              flatNumber: flat.flatNumber,
+              residentName: flat.residentName,
+              amount: parking,
+              amountInWords: AppFormatters.numberToWords(parking),
+              date: paidDate,
+              paymentMode: 'UPI AutoPay',
+              referenceNumber: paymentRef,
+              billingPeriod: billingPeriod,
+              chargesBreakdown: {'Parking Maintenance': parking},
+              receiptType: 'parking',
+              parkingNumber: flat.parkingSlot,
+            ),
+          );
+        }
 
         _payments.add(
           PaymentModel(
-            id: 'pay_nov_${flat.id}',
+            id: 'pay_current_${flat.id}',
             billId: billId,
             flatNumber: flat.flatNumber,
             residentName: flat.residentName,
@@ -252,64 +446,75 @@ class SocietyRepository extends ChangeNotifier {
           flatId: flat.id,
           flatNumber: flat.flatNumber,
           residentName: flat.residentName,
-          month: 'November ${now.year}',
-          billingPeriod:
-              '01 ${AppFormatters.formatDate(issueNov).substring(3)} - 30 ${AppFormatters.formatDate(issueNov).substring(3)}',
-          issueDate: issueNov,
-          dueDate: dueNov,
+          month: currentMonth,
+          billingPeriod: billingPeriod,
+          issueDate: issueDate,
+          dueDate: dueDate,
           maintenanceCharges: maint,
           waterCharges: water,
           sinkingFund: sinking,
           repairFund: repair,
           parkingCharges: parking,
-          lateFee: status == 'overdue' ? 200.0 : 0.0,
-          totalAmount: status == 'overdue' ? total + 200.0 : total,
+          lateFee: status == 'overdue' ? 200 : 0,
+          totalAmount: total + (status == 'overdue' ? 200 : 0),
           status: status,
           paidDate: paidDate,
           paymentRef: paymentRef,
           receiptId: receiptId,
+          parkingReceiptId: parkingReceiptId,
         ),
       );
+      _refreshFlatFinancialStatus(flat.flatNumber);
     }
 
-    // Add 3 Pending Offline Submissions for Treasurer Verification testing
+    FlatModel flatFor(String flatNumber) =>
+        _flats.firstWhere((flat) => flat.flatNumber == flatNumber);
+    BillModel billFor(String flatNumber) =>
+        _bills.firstWhere((bill) => bill.flatNumber == flatNumber);
+    final pendingPaymentDate = DateTime(
+      now.year,
+      now.month,
+      now.day > 1 ? now.day - 1 : 1,
+    );
+
     _offlineSubmissions.addAll([
       OfflineSubmissionModel(
         id: 'sub_a203',
-        billId: 'bill_nov_flat_a_203',
+        billId: 'bill_current_flat_a_203',
         flatNumber: 'A-203',
-        residentName: 'Rajesh Gupta',
-        amount: 4500.0,
+        residentName: flatFor('A-203').residentName,
+        amount: billFor('A-203').totalAmount,
         paymentMethod: 'NEFT / RTGS',
         referenceNumber: 'NEFT9201847192',
-        paymentDate: DateTime(now.year, now.month, 10),
-        submissionDate: DateTime(now.year, now.month, 11, 14, 30),
+        paymentDate: pendingPaymentDate,
+        submissionDate: now.subtract(const Duration(minutes: 30)),
         status: 'pending_verification',
         notes: 'Transferred via HDFC NetBanking. Please verify and approve.',
       ),
       OfflineSubmissionModel(
         id: 'sub_b304',
-        billId: 'bill_nov_flat_b_304',
+        billId: 'bill_current_flat_b_304',
         flatNumber: 'B-304',
-        residentName: 'Priya Iyer',
-        amount: 5200.0,
+        residentName: flatFor('B-304').residentName,
+        amount: billFor('B-304').totalAmount,
         paymentMethod: 'Cheque',
         referenceNumber: 'CHQ-882019',
-        paymentDate: DateTime(now.year, now.month, 9),
-        submissionDate: DateTime(now.year, now.month, 10, 11, 15),
+        paymentDate: pendingPaymentDate,
+        submissionDate: now.subtract(const Duration(minutes: 20)),
         status: 'pending_verification',
         notes: 'Dropped cheque at society manager desk on 9th.',
       ),
       OfflineSubmissionModel(
         id: 'sub_c102',
-        billId: 'bill_nov_flat_c_102',
+        billId: 'bill_current_flat_c_102',
         flatNumber: 'C-102',
-        residentName: 'Suresh Menon',
-        amount: 4500.0,
+        residentName: flatFor('C-102').residentName,
+        amount: billFor('C-102').totalAmount,
         paymentMethod: 'UPI Transfer',
-        referenceNumber: 'UPI/20261110/11829',
-        paymentDate: DateTime(now.year, now.month, 12),
-        submissionDate: DateTime(now.year, now.month, 12, 18, 45),
+        referenceNumber:
+            'UPI/DEMO/${AppFormatters.formatDate(pendingPaymentDate)}',
+        paymentDate: pendingPaymentDate,
+        submissionDate: now.subtract(const Duration(minutes: 10)),
         status: 'pending_verification',
         notes: 'Paid via Google Pay directly to society QR.',
       ),
@@ -334,85 +539,166 @@ class SocietyRepository extends ChangeNotifier {
       );
     }
 
-    // Historical Bills and Receipts for demo resident A-402 (Rahul Sharma)
-    final pastMonths = [
-      {'name': 'October ${now.year}', 'month': 10, 'day': 8, 'ref': 'UPI/20261008/948201', 'method': 'UPI'},
-      {'name': 'September ${now.year}', 'month': 9, 'day': 5, 'ref': 'HDFC/NET/9920145', 'method': 'Net Banking'},
-      {'name': 'August ${now.year}', 'month': 8, 'day': 10, 'ref': 'CHQ-448201', 'method': 'Cheque'},
+    final overdueFlatNumbers = [
+      'A-105',
+      'B-204',
+      'C-305',
+      'D-104',
+      'A-601',
+      'C-205',
+      'D-102',
     ];
-
-    for (final pm in pastMonths) {
-      final m = pm['month'] as int;
-      final d = pm['day'] as int;
-      final pDate = DateTime(now.year, m, d);
-      final bId = 'bill_past_${m}_a402';
-      final rId = 'rec_past_${m}_a402';
-      final bNo = 'SE-${now.year}-${m.toString().padLeft(2, '0')}-042';
-      final rNo = 'REC-${now.year}-${m.toString().padLeft(2, '0')}-042';
-      const amt = 5200.0;
-
+    final overdueMonth = DateTime(now.year, now.month - 1, 1);
+    final overdueMonthLabel = AppFormatters.formatDate(
+      overdueMonth,
+    ).substring(3);
+    final overdueLastDay = DateTime(
+      overdueMonth.year,
+      overdueMonth.month + 1,
+      0,
+    ).day;
+    final overduePeriod =
+        '01 $overdueMonthLabel - $overdueLastDay $overdueMonthLabel';
+    for (var index = 0; index < overdueFlatNumbers.length; index++) {
+      final flat = flatFor(overdueFlatNumbers[index]);
+      final maintenance = maintenanceAmountForFlat(flat);
+      final parking = parkingAmountForFlat(flat);
+      const lateFee = 200.0;
+      final total = maintenance + 400 + 500 + 300 + parking + lateFee;
       _bills.add(
         BillModel(
-          id: bId,
-          billNumber: bNo,
-          flatId: 'flat_a_402',
-          flatNumber: 'A-402',
-          residentName: 'Rahul Sharma',
-          month: pm['name'] as String,
-          billingPeriod: '01 0$m ${now.year} - 30 0$m ${now.year}',
-          issueDate: DateTime(now.year, m, 1),
-          dueDate: DateTime(now.year, m, 15),
-          maintenanceCharges: 3500,
+          id: 'bill_overdue_${flat.id}',
+          billNumber:
+              'SE-${overdueMonth.year}-${overdueMonth.month.toString().padLeft(2, '0')}-O${(index + 1).toString().padLeft(2, '0')}',
+          flatId: flat.id,
+          flatNumber: flat.flatNumber,
+          residentName: flat.residentName,
+          month: overdueMonthLabel,
+          billingPeriod: overduePeriod,
+          issueDate: overdueMonth,
+          dueDate: DateTime(overdueMonth.year, overdueMonth.month, 15),
+          maintenanceCharges: maintenance,
           waterCharges: 400,
           sinkingFund: 500,
           repairFund: 300,
-          parkingCharges: 500,
-          totalAmount: amt,
-          status: 'paid',
-          paidDate: pDate,
-          paymentRef: pm['ref'] as String,
-          receiptId: rId,
+          parkingCharges: parking,
+          lateFee: lateFee,
+          totalAmount: total,
+          status: 'overdue',
         ),
       );
+      _refreshFlatFinancialStatus(flat.flatNumber);
+    }
 
+    final residentFlat = flatFor('A-402');
+    final maintenance = maintenanceAmountForFlat(residentFlat);
+    final parking = parkingAmountForFlat(residentFlat);
+    final historicalAmount = maintenance + 400 + 500 + 300 + parking;
+    final paymentDetails = [
+      ('UPI', 'UPI/DEMO/948201'),
+      ('Net Banking', 'DEMO-NET-9920145'),
+      ('Cheque', 'DEMO-CHQ-448201'),
+    ];
+
+    for (var offset = 1; offset <= paymentDetails.length; offset++) {
+      final pastMonth = DateTime(now.year, now.month - offset, 1);
+      final monthLabel = AppFormatters.formatDate(pastMonth).substring(3);
+      final lastDay = DateTime(pastMonth.year, pastMonth.month + 1, 0).day;
+      final period = '01 $monthLabel - $lastDay $monthLabel';
+      final paidDate = DateTime(pastMonth.year, pastMonth.month, 8);
+      final (method, reference) = paymentDetails[offset - 1];
+      final monthKey =
+          '${pastMonth.year}_${pastMonth.month.toString().padLeft(2, '0')}';
+      final billId = 'bill_past_${monthKey}_a402';
+      final receiptId = 'rec_past_${monthKey}_a402';
+      final parkingReceiptId = '${receiptId}_parking';
+      final billNo =
+          'SE-${pastMonth.year}-${pastMonth.month.toString().padLeft(2, '0')}-042';
+      final receiptNo =
+          'REC-${pastMonth.year}-${pastMonth.month.toString().padLeft(2, '0')}-042';
+
+      _bills.add(
+        BillModel(
+          id: billId,
+          billNumber: billNo,
+          flatId: residentFlat.id,
+          flatNumber: residentFlat.flatNumber,
+          residentName: residentFlat.residentName,
+          month: monthLabel,
+          billingPeriod: period,
+          issueDate: pastMonth,
+          dueDate: DateTime(pastMonth.year, pastMonth.month, 15),
+          maintenanceCharges: maintenance,
+          waterCharges: 400,
+          sinkingFund: 500,
+          repairFund: 300,
+          parkingCharges: parking,
+          totalAmount: historicalAmount,
+          status: 'paid',
+          paidDate: paidDate,
+          paymentRef: reference,
+          receiptId: receiptId,
+          parkingReceiptId: parkingReceiptId,
+        ),
+      );
       _payments.add(
         PaymentModel(
-          id: 'pay_past_${m}_a402',
-          billId: bId,
-          flatNumber: 'A-402',
-          residentName: 'Rahul Sharma',
-          amount: amt,
-          date: pDate,
-          method: pm['method'] as String,
-          referenceNumber: pm['ref'] as String,
+          id: 'pay_past_${monthKey}_a402',
+          billId: billId,
+          flatNumber: residentFlat.flatNumber,
+          residentName: residentFlat.residentName,
+          amount: historicalAmount,
+          date: paidDate,
+          method: method,
+          referenceNumber: reference,
           status: 'completed',
-          isOffline: pm['method'] == 'Cheque',
-          receiptId: rId,
+          isOffline: method == 'Cheque',
+          receiptId: receiptId,
         ),
       );
-
       _receipts.add(
         ReceiptModel(
-          id: rId,
-          receiptNumber: rNo,
-          billId: bId,
-          billNumber: bNo,
-          paymentId: 'pay_past_${m}_a402',
-          flatNumber: 'A-402',
-          residentName: 'Rahul Sharma',
-          amount: amt,
-          amountInWords: AppFormatters.numberToWords(amt),
-          date: pDate,
-          paymentMode: pm['method'] as String,
-          referenceNumber: pm['ref'] as String,
-          billingPeriod: '01 0$m ${now.year} - 30 0$m ${now.year}',
-          chargesBreakdown: const {
-            'Society Maintenance': 3500,
+          id: receiptId,
+          receiptNumber: receiptNo,
+          billId: billId,
+          billNumber: billNo,
+          paymentId: 'pay_past_${monthKey}_a402',
+          flatNumber: residentFlat.flatNumber,
+          residentName: residentFlat.residentName,
+          amount: historicalAmount - parking,
+          amountInWords: AppFormatters.numberToWords(
+            historicalAmount - parking,
+          ),
+          date: paidDate,
+          paymentMode: method,
+          referenceNumber: reference,
+          billingPeriod: period,
+          chargesBreakdown: {
+            'Society Maintenance': maintenance,
             'Water Charges': 400,
             'Sinking Fund': 500,
             'Repair & Maintenance': 300,
-            'Parking Charges': 500,
           },
+        ),
+      );
+      _receipts.add(
+        ReceiptModel(
+          id: parkingReceiptId,
+          receiptNumber: '$receiptNo-P',
+          billId: billId,
+          billNumber: billNo,
+          paymentId: 'pay_past_${monthKey}_a402',
+          flatNumber: residentFlat.flatNumber,
+          residentName: residentFlat.residentName,
+          amount: parking,
+          amountInWords: AppFormatters.numberToWords(parking),
+          date: paidDate,
+          paymentMode: method,
+          referenceNumber: reference,
+          billingPeriod: period,
+          chargesBreakdown: {'Parking Maintenance': parking},
+          receiptType: 'parking',
+          parkingNumber: residentFlat.parkingSlot,
         ),
       );
     }
@@ -420,13 +706,23 @@ class SocietyRepository extends ChangeNotifier {
 
   void _generateSeedNotifications() {
     final now = DateTime.now();
+    final residentBill = _bills.firstWhere(
+      (bill) => bill.flatNumber == 'A-402',
+    );
+    final previousResidentBill = _bills.firstWhere(
+      (bill) => bill.id.startsWith('bill_past_'),
+    );
+    final previousResidentReceipt = _receipts.firstWhere(
+      (receipt) => receipt.id == previousResidentBill.receiptId,
+    );
+    final meetingDate = DateTime(now.year, now.month + 1, 15);
     _notifications.addAll([
       SocietyNotificationModel(
         id: 'notif_1',
         title: 'Maintenance Bill Generated',
         message:
-            'Maintenance bill for November 2026 of ₹5,200 is due on 15 Nov 2026.',
-        timestamp: DateTime(now.year, now.month, 1, 9, 0),
+            'Maintenance bill for ${residentBill.month} of ${AppFormatters.formatCurrency(residentBill.totalAmount)} is due on ${AppFormatters.formatDate(residentBill.dueDate)}.',
+        timestamp: now.subtract(const Duration(hours: 1)),
         category: 'billing',
         targetRole: 'resident',
       ),
@@ -435,7 +731,7 @@ class SocietyRepository extends ChangeNotifier {
         title: '3 Offline Payments Pending Verification',
         message:
             'A-203, B-304, and C-102 have submitted offline payments requiring review.',
-        timestamp: DateTime(now.year, now.month, 12, 19, 0),
+        timestamp: now.subtract(const Duration(minutes: 30)),
         category: 'verification',
         targetRole: 'treasurer',
       ),
@@ -443,8 +739,8 @@ class SocietyRepository extends ChangeNotifier {
         id: 'notif_3',
         title: 'Annual General Meeting (AGM) Notice',
         message:
-            'The 7th AGM is scheduled for Sunday, 29 Nov 2026 at 10:30 AM in the Society Clubhouse.',
-        timestamp: DateTime(now.year, now.month, 5, 11, 30),
+            'The next society meeting is scheduled for ${AppFormatters.formatDate(meetingDate)} at 10:30 AM in the Society Clubhouse.',
+        timestamp: now.subtract(const Duration(minutes: 20)),
         category: 'general',
         targetRole: 'all',
       ),
@@ -452,17 +748,17 @@ class SocietyRepository extends ChangeNotifier {
         id: 'notif_4',
         title: 'Scheduled Water Tank Cleaning',
         message:
-            'Overhead water tank cleaning will take place on Thursday between 10 AM and 2 PM.',
-        timestamp: DateTime(now.year, now.month, 8, 16, 0),
+            'Overhead water tank cleaning is scheduled for ${AppFormatters.formatDate(meetingDate)} between 10 AM and 2 PM.',
+        timestamp: now.subtract(const Duration(minutes: 10)),
         category: 'general',
         targetRole: 'all',
       ),
       SocietyNotificationModel(
         id: 'notif_5',
-        title: 'October Payment Acknowledged',
+        title: '${previousResidentBill.month} Payment Acknowledged',
         message:
-            'Your payment of ₹5,200 for October 2026 has been cleared. Receipt REC-2026-10-042 is available.',
-        timestamp: DateTime(now.year, 10, 8, 14, 0),
+            'Your payment of ${AppFormatters.formatCurrency(previousResidentBill.totalAmount)} for ${previousResidentBill.month} has been cleared. Receipt ${previousResidentReceipt.receiptNumber} is available.',
+        timestamp: previousResidentBill.paidDate ?? now,
         category: 'payment',
         isRead: true,
         targetRole: 'resident',
@@ -486,9 +782,20 @@ class SocietyRepository extends ChangeNotifier {
     String? notes,
   }) {
     final billIndex = _bills.indexWhere((b) => b.id == billId);
-    if (billIndex == -1) return;
+    if (billIndex == -1) {
+      throw StateError('Bill $billId was not found.');
+    }
 
     final bill = _bills[billIndex];
+    if (bill.status != 'unpaid' && bill.status != 'overdue') {
+      throw StateError('This bill is not payable in its current state.');
+    }
+    if (!amount.isFinite || (amount - bill.totalAmount).abs() > 0.01) {
+      throw ArgumentError('Offline payment amount must match the bill total.');
+    }
+    if (paymentDate.isAfter(DateTime.now())) {
+      throw ArgumentError('Payment date cannot be in the future.');
+    }
     final subId = 'sub_${DateTime.now().millisecondsSinceEpoch}';
 
     final submission = OfflineSubmissionModel(
@@ -510,11 +817,7 @@ class SocietyRepository extends ChangeNotifier {
     // Update bill
     _bills[billIndex] = bill.copyWith(status: 'pending_verification');
 
-    // Update flat status
-    final flatIndex = _flats.indexWhere((f) => f.flatNumber == bill.flatNumber);
-    if (flatIndex != -1) {
-      _flats[flatIndex].paymentStatus = 'pending_verification';
-    }
+    _refreshFlatFinancialStatus(bill.flatNumber);
 
     // Add payment record
     _payments.insert(
@@ -572,26 +875,39 @@ class SocietyRepository extends ChangeNotifier {
     required String transactionRef,
   }) {
     final billIndex = _bills.indexWhere((b) => b.id == billId);
-    if (billIndex == -1) return;
+    if (billIndex == -1) {
+      throw StateError('Bill $billId was not found.');
+    }
 
     final bill = _bills[billIndex];
+    if (bill.status != 'unpaid' && bill.status != 'overdue') {
+      throw StateError('This bill is not payable in its current state.');
+    }
+
     final now = DateTime.now();
     final payId = 'pay_online_${now.millisecondsSinceEpoch}';
-    final recId = 'rec_${now.millisecondsSinceEpoch}';
-    final recNumber =
+    final maintenanceReceiptId =
+        'rec_maintenance_${now.millisecondsSinceEpoch}';
+    final parkingReceiptId = bill.parkingCharges > 0
+        ? 'rec_parking_${now.millisecondsSinceEpoch}'
+        : null;
+    final maintenanceReceiptNumber =
         'REC-${now.year}-${now.month.toString().padLeft(2, '0')}-${(_receipts.length + 1).toString().padLeft(3, '0')}';
+    final parkingReceiptNumber = parkingReceiptId == null
+        ? null
+        : 'REC-${now.year}-${now.month.toString().padLeft(2, '0')}-${(_receipts.length + 2).toString().padLeft(3, '0')}';
+    final maintenanceAmount = bill.totalAmount - bill.parkingCharges;
 
-    // Create receipt
-    final receipt = ReceiptModel(
-      id: recId,
-      receiptNumber: recNumber,
+    final maintenanceReceipt = ReceiptModel(
+      id: maintenanceReceiptId,
+      receiptNumber: maintenanceReceiptNumber,
       billId: bill.id,
       billNumber: bill.billNumber,
       paymentId: payId,
       flatNumber: bill.flatNumber,
       residentName: bill.residentName,
-      amount: bill.totalAmount,
-      amountInWords: AppFormatters.numberToWords(bill.totalAmount),
+      amount: maintenanceAmount,
+      amountInWords: AppFormatters.numberToWords(maintenanceAmount),
       date: now,
       paymentMode: method,
       referenceNumber: transactionRef,
@@ -601,26 +917,48 @@ class SocietyRepository extends ChangeNotifier {
         'Water Charges': bill.waterCharges,
         'Sinking Fund': bill.sinkingFund,
         'Repair & Maintenance': bill.repairFund,
-        'Parking Charges': bill.parkingCharges,
         if (bill.lateFee > 0) 'Late Payment Fee': bill.lateFee,
       },
     );
-    _receipts.insert(0, receipt);
+    _receipts.insert(0, maintenanceReceipt);
+
+    if (parkingReceiptId != null && parkingReceiptNumber != null) {
+      final flat = _flats.firstWhere(
+        (item) => item.flatNumber == bill.flatNumber,
+      );
+      _receipts.insert(
+        0,
+        ReceiptModel(
+          id: parkingReceiptId,
+          receiptNumber: parkingReceiptNumber,
+          billId: bill.id,
+          billNumber: bill.billNumber,
+          paymentId: payId,
+          flatNumber: bill.flatNumber,
+          residentName: bill.residentName,
+          amount: bill.parkingCharges,
+          amountInWords: AppFormatters.numberToWords(bill.parkingCharges),
+          date: now,
+          paymentMode: method,
+          referenceNumber: transactionRef,
+          billingPeriod: bill.billingPeriod,
+          chargesBreakdown: {'Parking Maintenance': bill.parkingCharges},
+          receiptType: 'parking',
+          parkingNumber: flat.parkingSlot,
+        ),
+      );
+    }
 
     // Update bill
     _bills[billIndex] = bill.copyWith(
       status: 'paid',
       paidDate: now,
       paymentRef: transactionRef,
-      receiptId: recId,
+      receiptId: maintenanceReceiptId,
+      parkingReceiptId: parkingReceiptId,
     );
 
-    // Update flat
-    final flatIndex = _flats.indexWhere((f) => f.flatNumber == bill.flatNumber);
-    if (flatIndex != -1) {
-      _flats[flatIndex].currentDue = 0.0;
-      _flats[flatIndex].paymentStatus = 'paid';
-    }
+    _refreshFlatFinancialStatus(bill.flatNumber);
 
     // Add payment record
     _payments.insert(
@@ -636,7 +974,7 @@ class SocietyRepository extends ChangeNotifier {
         referenceNumber: transactionRef,
         status: 'completed',
         isOffline: false,
-        receiptId: recId,
+        receiptId: maintenanceReceiptId,
       ),
     );
 
@@ -647,7 +985,7 @@ class SocietyRepository extends ChangeNotifier {
         id: 'notif_on_${now.millisecondsSinceEpoch}',
         title: 'Payment Successful',
         message:
-            'Payment of ${AppFormatters.formatCurrency(bill.totalAmount)} for ${bill.month} received. Receipt $recNumber generated.',
+            'Payment of ${AppFormatters.formatCurrency(bill.totalAmount)} for ${bill.month} received. Separate maintenance and parking receipts generated.',
         timestamp: now,
         category: 'payment',
         targetRole: 'resident',
@@ -657,6 +995,33 @@ class SocietyRepository extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _refreshFlatFinancialStatus(String flatNumber) {
+    final flatIndex = _flats.indexWhere((f) => f.flatNumber == flatNumber);
+    if (flatIndex == -1) return;
+
+    final outstandingBills = _bills.where(
+      (bill) =>
+          bill.flatNumber == flatNumber &&
+          (bill.status == 'unpaid' ||
+              bill.status == 'overdue' ||
+              bill.status == 'pending_verification'),
+    );
+    final flat = _flats[flatIndex];
+    flat.currentDue = outstandingBills.fold(
+      0.0,
+      (total, bill) => total + bill.totalAmount,
+    );
+    if (outstandingBills.any((bill) => bill.status == 'pending_verification')) {
+      flat.paymentStatus = 'pending_verification';
+    } else if (outstandingBills.any((bill) => bill.status == 'overdue')) {
+      flat.paymentStatus = 'overdue';
+    } else if (outstandingBills.isNotEmpty) {
+      flat.paymentStatus = 'unpaid';
+    } else {
+      flat.paymentStatus = 'paid';
+    }
+  }
+
   // -------------------------------------------------------------
   // TREASURER WORKFLOW ACTIONS
   // -------------------------------------------------------------
@@ -664,7 +1029,9 @@ class SocietyRepository extends ChangeNotifier {
   /// Approves an offline payment.
   /// Updates local status, marks bill as paid, generates official confirmed receipt.
   void approveOfflinePayment(String submissionId, {String? notes}) {
-    final subIndex = _offlineSubmissions.indexWhere((s) => s.id == submissionId);
+    final subIndex = _offlineSubmissions.indexWhere(
+      (s) => s.id == submissionId,
+    );
     if (subIndex == -1) return;
 
     final submission = _offlineSubmissions[subIndex];
@@ -721,8 +1088,9 @@ class SocietyRepository extends ChangeNotifier {
     }
 
     // Update payment record
-    final payIndex =
-        _payments.indexWhere((p) => p.referenceNumber == submission.referenceNumber);
+    final payIndex = _payments.indexWhere(
+      (p) => p.referenceNumber == submission.referenceNumber,
+    );
     if (payIndex != -1) {
       _payments[payIndex] = _payments[payIndex].copyWith(
         status: 'completed',
@@ -730,13 +1098,7 @@ class SocietyRepository extends ChangeNotifier {
       );
     }
 
-    // Update flat dues
-    final flatIndex =
-        _flats.indexWhere((f) => f.flatNumber == submission.flatNumber);
-    if (flatIndex != -1) {
-      _flats[flatIndex].currentDue = 0.0;
-      _flats[flatIndex].paymentStatus = 'paid';
-    }
+    _refreshFlatFinancialStatus(submission.flatNumber);
 
     // Add notification to resident
     _notifications.insert(
@@ -758,7 +1120,9 @@ class SocietyRepository extends ChangeNotifier {
   /// Rejects an offline payment.
   /// Captures mandatory rejection reason. Bill remains unpaid.
   void rejectOfflinePayment(String submissionId, {required String reason}) {
-    final subIndex = _offlineSubmissions.indexWhere((s) => s.id == submissionId);
+    final subIndex = _offlineSubmissions.indexWhere(
+      (s) => s.id == submissionId,
+    );
     if (subIndex == -1) return;
 
     final submission = _offlineSubmissions[subIndex];
@@ -777,16 +1141,12 @@ class SocietyRepository extends ChangeNotifier {
       _bills[billIndex] = _bills[billIndex].copyWith(status: 'unpaid');
     }
 
-    // Update flat
-    final flatIndex =
-        _flats.indexWhere((f) => f.flatNumber == submission.flatNumber);
-    if (flatIndex != -1) {
-      _flats[flatIndex].paymentStatus = 'unpaid';
-    }
+    _refreshFlatFinancialStatus(submission.flatNumber);
 
     // Update payment record
-    final payIndex =
-        _payments.indexWhere((p) => p.referenceNumber == submission.referenceNumber);
+    final payIndex = _payments.indexWhere(
+      (p) => p.referenceNumber == submission.referenceNumber,
+    );
     if (payIndex != -1) {
       _payments[payIndex] = _payments[payIndex].copyWith(
         status: 'rejected',
@@ -816,26 +1176,55 @@ class SocietyRepository extends ChangeNotifier {
     required String month,
     required DateTime dueDate,
     required double baseRate2BHK,
-    required double baseRate3BHK,
     required double baseRate1BHK,
     required double sinkingFund,
     required double repairFund,
     required double parkingFee,
   }) {
+    if (_bills.any((bill) => bill.month == month)) {
+      throw StateError('Bills for $month have already been generated.');
+    }
+    final inputRates = [
+      baseRate1BHK,
+      baseRate2BHK,
+      sinkingFund,
+      repairFund,
+      parkingFee,
+    ];
+    if (inputRates.any((rate) => !rate.isFinite || rate < 0)) {
+      throw ArgumentError('Bill rates and charges must be non-negative.');
+    }
+
+    final rateOverrides = {'1BHK': baseRate1BHK, '2BHK': baseRate2BHK};
     final now = DateTime.now();
     final issueDate = DateTime(dueDate.year, dueDate.month, 1);
-    final period = '01 ${AppFormatters.formatDate(issueDate).substring(3)} - 30 ${AppFormatters.formatDate(issueDate).substring(3)}';
+    final expectedMonth = AppFormatters.formatDate(issueDate).substring(3);
+    if (month != expectedMonth) {
+      throw ArgumentError.value(
+        month,
+        'month',
+        'Must match the due date month.',
+      );
+    }
+    if (dueDate.isBefore(DateTime(now.year, now.month, now.day))) {
+      throw ArgumentError('Due date cannot be in the past.');
+    }
+    final lastDay = DateTime(issueDate.year, issueDate.month + 1, 0).day;
+    final period =
+        '01 ${AppFormatters.formatDate(issueDate).substring(3)} - $lastDay ${AppFormatters.formatDate(issueDate).substring(3)}';
 
     for (int i = 0; i < _flats.length; i++) {
       final flat = _flats[i];
-      final is3BHK = flat.type == '3BHK';
-      final is1BHK = flat.type == '1BHK';
-
-      final maint = is3BHK ? baseRate3BHK : (is1BHK ? baseRate1BHK : baseRate2BHK);
+      final maint = maintenanceAmountForFlat(
+        flat,
+        rateOverrides: rateOverrides,
+      );
       final water = 400.0;
-      final total = maint + water + sinkingFund + repairFund + parkingFee;
+      final parking = parkingAmountForFlat(flat, rateOverride: parkingFee);
+      final total = maint + water + sinkingFund + repairFund + parking;
 
-      final billId = 'bill_${month.replaceAll(" ", "_").toLowerCase()}_${flat.id}';
+      final billId =
+          'bill_${month.replaceAll(" ", "_").toLowerCase()}_${flat.id}';
       final billNo =
           'SE-${dueDate.year}-${dueDate.month.toString().padLeft(2, '0')}-${(i + 1).toString().padLeft(3, '0')}';
 
@@ -855,15 +1244,13 @@ class SocietyRepository extends ChangeNotifier {
           waterCharges: water,
           sinkingFund: sinkingFund,
           repairFund: repairFund,
-          parkingCharges: parkingFee,
+          parkingCharges: parking,
           totalAmount: total,
           status: 'unpaid',
         ),
       );
 
-      // Add to flat's current due
-      flat.currentDue += total;
-      flat.paymentStatus = 'unpaid';
+      _refreshFlatFinancialStatus(flat.flatNumber);
     }
 
     _notifications.insert(
@@ -872,7 +1259,7 @@ class SocietyRepository extends ChangeNotifier {
         id: 'notif_gen_${now.millisecondsSinceEpoch}',
         title: 'Monthly Bills Generated for $month',
         message:
-            'Generated bills for all 140 flats. Total billed amount: ${AppFormatters.formatCurrency(baseRate2BHK * 70 + baseRate3BHK * 56 + baseRate1BHK * 14 + (400 + sinkingFund + repairFund + parkingFee) * 140)}.',
+            'Generated bills for all ${_flats.length} flats with category, area, flat and parking rates applied.',
         timestamp: now,
         category: 'billing',
         targetRole: 'all',
@@ -929,14 +1316,20 @@ class SocietyRepository extends ChangeNotifier {
 
   double get residentOutstandingDues {
     final unpaidBills = residentBills.where(
-      (b) => b.status == 'unpaid' || b.status == 'overdue',
+      (b) =>
+          b.status == 'unpaid' ||
+          b.status == 'overdue' ||
+          b.status == 'pending_verification',
     );
     return unpaidBills.fold(0.0, (sum, b) => sum + b.totalAmount);
   }
 
   DateTime? get residentNextDueDate {
     final unpaidBills = residentBills.where(
-      (b) => b.status == 'unpaid' || b.status == 'overdue',
+      (b) =>
+          b.status == 'unpaid' ||
+          b.status == 'overdue' ||
+          b.status == 'pending_verification',
     );
     if (unpaidBills.isEmpty) return null;
     return unpaidBills.first.dueDate;
@@ -951,9 +1344,14 @@ class SocietyRepository extends ChangeNotifier {
 
   int get unpaidFlatsCount {
     return _flats
-        .where((f) => f.paymentStatus == 'unpaid' || f.paymentStatus == 'overdue')
+        .where(
+          (f) => f.paymentStatus == 'unpaid' || f.paymentStatus == 'overdue',
+        )
         .length;
   }
+
+  int get overdueBillCount =>
+      _bills.where((bill) => bill.status == 'overdue').length;
 
   int get pendingVerificationCount {
     return _offlineSubmissions
