@@ -3,19 +3,22 @@ class AuthUser {
     required this.id,
     required this.fullName,
     required this.email,
+    required this.username,
     required this.phone,
   });
 
   final String id;
   final String fullName;
-  final String email;
-  final String phone;
+  final String? email;
+  final String? username;
+  final String? phone;
 
   factory AuthUser.fromJson(Map<String, dynamic> json) => AuthUser(
     id: _stringValue(json['id'], 'user.id'),
     fullName: _stringValue(json['fullName'], 'user.fullName'),
-    email: _stringValue(json['email'], 'user.email'),
-    phone: _stringValue(json['phone'], 'user.phone'),
+    email: _optionalString(json['email']),
+    username: _optionalString(json['username']),
+    phone: _optionalString(json['phone']),
   );
 }
 
@@ -25,6 +28,7 @@ class SocietyMembership {
     required this.societyId,
     required this.societyName,
     required this.role,
+    required this.roles,
     required this.status,
     this.flatId,
     this.flatNumber,
@@ -37,6 +41,7 @@ class SocietyMembership {
   final String societyId;
   final String societyName;
   final String role;
+  final List<String> roles;
   final String status;
   final String? flatId;
   final String? flatNumber;
@@ -45,12 +50,38 @@ class SocietyMembership {
   final String? flatType;
 
   bool get isActive => status == 'active';
-  bool get isSupportedRole =>
-      role == 'resident' || role == 'treasurer' || role == 'secretary';
+  List<String> get dashboardRoles => roles
+      .where(
+        (value) =>
+            value == 'resident' ||
+            value == 'treasurer' ||
+            value == 'secretary',
+      )
+      .toList(growable: false);
+  bool get isSupportedRole => dashboardRoles.isNotEmpty;
+
+  SocietyMembership withRole(String selectedRole) => SocietyMembership(
+    id: id,
+    societyId: societyId,
+    societyName: societyName,
+    role: selectedRole,
+    roles: roles,
+    status: status,
+    flatId: flatId,
+    flatNumber: flatNumber,
+    wing: wing,
+    floor: floor,
+    flatType: flatType,
+  );
 
   factory SocietyMembership.fromJson(Map<String, dynamic> json) {
     final society = _mapValue(json['society']);
     final flat = _mapValueOrEmpty(json['flat']);
+    final role = _stringValue(json['role'], 'membership.role');
+    final rolesValue = json['roles'];
+    final roles = rolesValue is List
+        ? rolesValue.whereType<String>().toSet().toList(growable: false)
+        : <String>[role];
     return SocietyMembership(
       id: _stringValue(json['id'], 'membership.id'),
       societyId: _stringValue(
@@ -58,7 +89,8 @@ class SocietyMembership {
         'membership.societyId',
       ),
       societyName: _optionalString(society['name']) ?? 'Society',
-      role: _stringValue(json['role'], 'membership.role'),
+      role: role,
+      roles: roles.contains(role) ? roles : [role, ...roles],
       status: _stringValue(json['status'], 'membership.status'),
       flatId: _optionalString(json['flatId']) ?? _optionalString(flat['id']),
       flatNumber: _optionalString(flat['flatNumber']),

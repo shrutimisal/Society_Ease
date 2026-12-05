@@ -6,6 +6,7 @@ const flatSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Society',
       required: [true, 'Society reference is required'],
+      immutable: true,
     },
     wing: {
       type: String,
@@ -23,8 +24,8 @@ const flatSchema = new mongoose.Schema(
     },
     areaSqFt: {
       type: Number,
-      min: [0, 'Area cannot be negative'],
-      default: null,
+      required: [true, 'Flat area is required for maintenance billing'],
+      min: [0.01, 'Flat area must be positive'],
     },
     flatType: {
       type: String,
@@ -32,6 +33,11 @@ const flatSchema = new mongoose.Schema(
       default: null,
     },
     parkingNumber: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    parkingDetails: {
       type: String,
       trim: true,
       default: null,
@@ -45,10 +51,6 @@ const flatSchema = new mongoose.Schema(
       type: Number,
       min: [0, 'Parking charge override cannot be negative'],
       default: null,
-    },
-    isOccupied: {
-      type: Boolean,
-      default: true,
     },
   },
   {

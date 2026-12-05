@@ -80,7 +80,6 @@ class _SecretaryFlatsScreenState extends State<SecretaryFlatsScreen> {
                 label: 'Wing & Floor',
                 value: 'Wing ${flat.wing}, Floor ${flat.floor}',
               ),
-              _Row(label: 'Occupancy', value: flat.occupancyStatus),
               _Row(
                 label: 'Parking Allotted',
                 value: flat.hasParking ? 'Yes · ${flat.parkingSlot}' : 'No',
@@ -373,7 +372,7 @@ class _SecretaryFlatsScreenState extends State<SecretaryFlatsScreen> {
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          '${flat.type} · ${flat.occupancyStatus} · ${flat.hasParking ? "Parking ${flat.parkingSlot}" : "No parking"}',
+                                          '${flat.type} · ${flat.hasParking ? "Parking ${flat.parkingSlot}" : "No parking"}',
                                           style: const TextStyle(
                                             fontSize: 11,
                                             color: AppColors.textSecondary,

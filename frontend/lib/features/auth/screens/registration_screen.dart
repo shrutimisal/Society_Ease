@@ -6,12 +6,11 @@ import '../data/auth_provider.dart';
 import '../widgets/auth_brand_header.dart';
 import '../widgets/auth_text_field.dart';
 import '../widgets/primary_button.dart';
-import 'society_join_screen.dart';
 
 class RegistrationScreen extends StatefulWidget {
-  const RegistrationScreen({super.key, this.invitationToken});
+  const RegistrationScreen({super.key, this.invitationCode});
 
-  final String? invitationToken;
+  final String? invitationCode;
 
   @override
   State<RegistrationScreen> createState() => _RegistrationScreenState();
@@ -19,11 +18,10 @@ class RegistrationScreen extends StatefulWidget {
 
 class _RegistrationScreenState extends State<RegistrationScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  final _emailController = TextEditingController();
-  final _phoneController = TextEditingController();
+  final _usernameController = TextEditingController();
+  final _invitationCodeController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _invitationController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
   String? _errorMessage;
   bool _submitting = false;
   bool _obscurePassword = true;
@@ -31,36 +29,22 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   @override
   void initState() {
     super.initState();
-    _invitationController.text = widget.invitationToken ?? '';
+    _invitationCodeController.text = widget.invitationCode ?? '';
   }
 
   @override
   void dispose() {
-    _nameController.dispose();
-    _emailController.dispose();
-    _phoneController.dispose();
+    _usernameController.dispose();
+    _invitationCodeController.dispose();
     _passwordController.dispose();
-    _invitationController.dispose();
+    _confirmPasswordController.dispose();
     super.dispose();
   }
 
-  String? _required(String? value) {
-    if (value == null || value.trim().isEmpty) return 'This field is required';
-    return null;
-  }
-
-  String? _validateEmail(String? value) {
-    final email = value?.trim() ?? '';
-    if (email.isEmpty) return 'Email is required';
-    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
-      return 'Enter a valid email address';
-    }
-    return null;
-  }
-
-  String? _validatePhone(String? value) {
-    if (!RegExp(r'^[+\d\s()-]{7,20}$').hasMatch((value ?? '').trim())) {
-      return 'Enter a valid phone number';
+  String? _validateUsername(String? value) {
+    final username = value?.trim() ?? '';
+    if (!RegExp(r'^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$').hasMatch(username)) {
+      return 'Enter the assigned username from your society';
     }
     return null;
   }
@@ -69,6 +53,21 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     if (value == null ||
         !RegExp(r'^(?=.*[A-Za-z])(?=.*\d).{8,128}$').hasMatch(value)) {
       return 'Use 8–128 characters with at least one letter and number';
+    }
+    return null;
+  }
+
+  String? _validateInvitationCode(String? value) {
+    if (!RegExp(r'^SE-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$')
+        .hasMatch((value ?? '').trim().toUpperCase())) {
+      return 'Enter the valid invitation code provided to you';
+    }
+    return null;
+  }
+
+  String? _validatePasswordConfirmation(String? value) {
+    if (value != _passwordController.text) {
+      return 'Passwords do not match';
     }
     return null;
   }
@@ -84,13 +83,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     });
     try {
       await controller.register(
-        fullName: _nameController.text,
-        email: _emailController.text,
-        phone: _phoneController.text,
+        username: _usernameController.text,
+        invitationCode: _invitationCodeController.text,
         password: _passwordController.text,
-        invitationToken: _invitationController.text.trim().isEmpty
-            ? null
-            : _invitationController.text.trim(),
+        confirmPassword: _confirmPasswordController.text,
       );
       if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
     } on ApiException catch (error) {
@@ -145,7 +141,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         ),
                         const SizedBox(height: 8),
                         const Text(
-                          'Start with your details. Society access is managed by your committee.',
+                          'Use the assigned username and one-time invitation code provided privately by your society administrator.',
                           style: TextStyle(
                             color: AppColors.textSecondary,
                             fontSize: 15,
@@ -154,31 +150,22 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         ),
                         const SizedBox(height: 24),
                         AuthTextField(
-                          controller: _nameController,
-                          label: 'Full name',
+                          controller: _usernameController,
+                          label: 'Assigned username',
+                          hint: 'A-101-ABC',
+                          textCapitalization: TextCapitalization.characters,
                           textInputAction: TextInputAction.next,
-                          autofillHints: const [AutofillHints.name],
-                          validator: _required,
+                          autofillHints: const [AutofillHints.username],
+                          validator: _validateUsername,
                         ),
                         const SizedBox(height: 14),
                         AuthTextField(
-                          controller: _emailController,
-                          label: 'Email',
-                          hint: 'name@email.com',
-                          keyboardType: TextInputType.emailAddress,
+                          controller: _invitationCodeController,
+                          label: 'Invitation code',
+                          hint: 'SE-7K9P-X4QM',
+                          textCapitalization: TextCapitalization.characters,
                           textInputAction: TextInputAction.next,
-                          autofillHints: const [AutofillHints.email],
-                          validator: _validateEmail,
-                        ),
-                        const SizedBox(height: 14),
-                        AuthTextField(
-                          controller: _phoneController,
-                          label: 'Mobile number',
-                          hint: 'e.g. +91 98765 43210',
-                          keyboardType: TextInputType.phone,
-                          textInputAction: TextInputAction.next,
-                          autofillHints: const [AutofillHints.telephoneNumber],
-                          validator: _validatePhone,
+                          validator: _validateInvitationCode,
                         ),
                         const SizedBox(height: 14),
                         AuthTextField(
@@ -205,12 +192,22 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         ),
                         const SizedBox(height: 14),
                         AuthTextField(
-                          controller: _invitationController,
-                          label: 'Invitation token (optional)',
-                          hint: 'Paste the token from your society committee',
-                          keyboardType: TextInputType.multiline,
-                          maxLines: 2,
+                          controller: _confirmPasswordController,
+                          label: 'Confirm password',
                           textInputAction: TextInputAction.done,
+                          obscureText: true,
+                          autofillHints: const [AutofillHints.newPassword],
+                          validator: _validatePasswordConfirmation,
+                          onFieldSubmitted: (_) => _createAccount(),
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'Contact details are preloaded but not verified. SMS/email OTP verification is not configured.',
+                          style: TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 12,
+                            height: 1.4,
+                          ),
                         ),
                         const SizedBox(height: 20),
                         PrimaryButton(
@@ -223,17 +220,6 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                           _AuthErrorNotice(message: _errorMessage!),
                         ],
                         const SizedBox(height: 12),
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const SocietyJoinScreen(),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.apartment_outlined),
-                          label: const Text('Join an existing society'),
-                        ),
                       ],
                     ),
                   ),

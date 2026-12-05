@@ -4,9 +4,13 @@ const {
   extractUpdatePaths,
   getUpdateFieldValue,
 } = require('../../utils/schemaGuards');
+const {
+  SELF_ASSIGNABLE_ROLES,
+  PRIVILEGED_ROLES,
+  normalizeMembershipRoles,
+  getPrimaryMembershipRole,
+} = require('./membership.roles');
 
-const SELF_ASSIGNABLE_ROLES = Object.freeze(['resident']);
-const PRIVILEGED_ROLES = Object.freeze(['treasurer', 'secretary', 'admin']);
 
 const membershipSchema = new mongoose.Schema(
   {
@@ -35,6 +39,15 @@ const membershipSchema = new mongoose.Schema(
         message: '{VALUE} is not a valid membership role',
       },
       default: 'resident',
+    },
+    roles: {
+      type: [
+        {
+          type: String,
+          enum: ['resident', 'treasurer', 'secretary', 'admin'],
+        },
+      ],
+      default: [],
     },
     status: {
       type: String,
@@ -73,6 +86,15 @@ membershipSchema.index({ society: 1, status: 1, role: 1 });
 
 // Flat resident lookup
 membershipSchema.index({ flat: 1, status: 1 });
+// One designated resident account per flat, regardless of membership status.
+membershipSchema.index(
+  { society: 1, flat: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { flat: { $type: 'objectId' } },
+    name: 'one_membership_per_flat',
+  }
+);
 
 // Prevent altering user or society tenant binding after creation
 protectImmutableFields(membershipSchema, ['user', 'society'], 'Membership');
@@ -87,9 +109,17 @@ membershipSchema.pre('validate', function () {
     this.invalidate('invitedBy', 'Users cannot invite themselves');
   }
 
+  this.roles = normalizeMembershipRoles(this.role, this.roles);
+  if (!this.roles.includes(this.role)) {
+    this.role = getPrimaryMembershipRole(this.roles);
+  }
+
   if (this.isNew && this.$locals && this.$locals.selfService === true) {
     if (!SELF_ASSIGNABLE_ROLES.includes(this.role)) {
       this.invalidate('role', 'Users cannot self-assign privileged roles');
+    }
+    if (this.roles.some((role) => !SELF_ASSIGNABLE_ROLES.includes(role))) {
+      this.invalidate('roles', 'Users cannot self-assign privileged roles');
     }
     if (this.status !== 'invited') {
       this.invalidate('status', 'Users cannot self-activate memberships');
@@ -107,9 +137,10 @@ membershipSchema.pre('validate', function () {
 membershipSchema.pre('save', function () {
   if (!this.isNew) {
     const roleChanged = this.isModified('role');
+    const rolesChanged = this.isModified('roles');
     const activated = this.isModified('status') && this.status === 'active';
 
-    if (roleChanged || activated) {
+    if (roleChanged || rolesChanged || activated) {
       const hasDistinctApprover =
         Boolean(this.approvedBy) &&
         Boolean(this.user) &&
@@ -139,12 +170,20 @@ for (const hook of ['findOneAndUpdate', 'updateOne', 'updateMany']) {
     const options = this.getOptions ? this.getOptions() : {};
     const { paths } = extractUpdatePaths(update);
 
-    const touchesAuthFields = paths.some(
-      (p) =>
-        p === 'role' ||
-        p === 'status' ||
-        p === 'approvedBy' ||
-        p === 'activatedAt'
+    const authFields = [
+      'role',
+      'roles',
+      'status',
+      'approvedBy',
+      'activatedAt',
+    ];
+    const touchesAuthFields = paths.some((path) =>
+      authFields.some(
+        (field) =>
+          path === field ||
+          path.startsWith(`${field}.`) ||
+          field.startsWith(`${path}.`)
+      )
     );
 
     if (!touchesAuthFields) {
@@ -157,7 +196,6 @@ for (const hook of ['findOneAndUpdate', 'updateOne', 'updateMany']) {
       );
     }
 
-    const roleUpdate = getUpdateFieldValue(update, 'role');
     const statusUpdate = getUpdateFieldValue(update, 'status');
     const approvedByUpdate = getUpdateFieldValue(update, 'approvedBy');
 
@@ -171,7 +209,13 @@ for (const hook of ['findOneAndUpdate', 'updateOne', 'updateMany']) {
     }
 
     const isActivating = statusUpdate.present && statusUpdate.value === 'active';
-    const isAssigningRole = roleUpdate.present;
+    const isAssigningRole = paths.some(
+      (path) =>
+        path === 'role' ||
+        path.startsWith('role.') ||
+        path === 'roles' ||
+        path.startsWith('roles.')
+    );
 
     if (isActivating || isAssigningRole) {
       const hasDistinctApprover =

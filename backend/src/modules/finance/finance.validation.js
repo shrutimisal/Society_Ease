@@ -3,6 +3,12 @@ const AppError = require('../../utils/appError');
 const Payment = require('../payments/payment.model');
 
 const CONFIG_FIELDS = Object.freeze([
+  'maintenanceMethod',
+  'fixedMonthlyAmount',
+  'bhkRates',
+  'paymentCycle',
+  'interestRate',
+  'gracePeriodDays',
   'maintenancePerSqFt',
   'parkingPerSlot',
   'waterPerSqFt',
@@ -38,17 +44,61 @@ const validateMaintenanceConfigInput = (body) => {
 
   const config = {};
   for (const [field, value] of Object.entries(body)) {
+    if (field === 'maintenanceMethod') {
+      if (!['fixed_per_flat', 'by_bhk'].includes(value)) {
+        throw new AppError('maintenanceMethod must be fixed_per_flat or by_bhk', 400);
+      }
+      config[field] = value;
+      continue;
+    }
+    if (field === 'paymentCycle') {
+      if (value !== 'monthly') throw new AppError('paymentCycle must be monthly', 400);
+      config[field] = value;
+      continue;
+    }
+    if (field === 'bhkRates') {
+      if (!Array.isArray(value) || value.length === 0) {
+        throw new AppError('bhkRates must be a non-empty array', 400);
+      }
+      const seen = new Set();
+      config[field] = value.map((rate) => {
+        if (!rate || typeof rate !== 'object' || Array.isArray(rate) ||
+            typeof rate.bhkType !== 'string' || !/^[1-9][0-9]*BHK$/i.test(rate.bhkType.trim()) ||
+            typeof rate.amount !== 'number' || !Number.isFinite(rate.amount) || rate.amount <= 0 ||
+            Object.keys(rate).some((key) => !['bhkType', 'amount'].includes(key))) {
+          throw new AppError('Each BHK rate requires a valid bhkType and positive amount', 400);
+        }
+        const bhkType = rate.bhkType.trim().toUpperCase();
+        if (seen.has(bhkType)) throw new AppError('BHK maintenance types must be unique', 400);
+        seen.add(bhkType);
+        return { bhkType, amount: rate.amount };
+      });
+      continue;
+    }
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
       throw new AppError(`${field} must be a non-negative number`, 400);
+    }
+    if (field === 'fixedMonthlyAmount' && value <= 0) {
+      throw new AppError('fixedMonthlyAmount must be positive', 400);
+    }
+    if (field === 'gracePeriodDays' && !Number.isInteger(value)) {
+      throw new AppError('gracePeriodDays must be a non-negative integer', 400);
     }
     if (field === 'dueDay') {
       if (!Number.isInteger(value) || value < 1 || value > 28) {
         throw new AppError('dueDay must be an integer from 1 to 28', 400);
       }
-    } else if (value > 1000000) {
+    } else if (!['interestRate', 'gracePeriodDays'].includes(field) && value > 1000000) {
       throw new AppError(`${field} exceeds the supported maximum`, 400);
     }
     config[field] = value;
+  }
+  if (config.maintenanceMethod === 'fixed_per_flat' &&
+      config.fixedMonthlyAmount === undefined) {
+    throw new AppError('fixedMonthlyAmount is required for fixed_per_flat maintenance', 400);
+  }
+  if (config.maintenanceMethod === 'by_bhk' && config.bhkRates === undefined) {
+    throw new AppError('bhkRates are required for by_bhk maintenance', 400);
   }
   return config;
 };

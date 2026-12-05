@@ -90,7 +90,7 @@ class _ResidentProfileScreenState extends State<ResidentProfileScreen> {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      'Flat ${flat?.flatNumber ?? "A-402"} · ${flat?.occupancyStatus ?? "Owner Occupied"}',
+                      'Flat ${flat?.flatNumber ?? "A-402"}',
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,

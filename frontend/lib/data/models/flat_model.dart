@@ -8,7 +8,6 @@ class FlatModel {
   final String residentName;
   final String contactPhone;
   final String contactEmail;
-  final String occupancyStatus; // 'Owner Occupied', 'Tenant'
   final String parkingSlot;
   double? maintenanceOverride;
   double? parkingMaintenanceOverride;
@@ -25,7 +24,6 @@ class FlatModel {
     required this.residentName,
     required this.contactPhone,
     required this.contactEmail,
-    required this.occupancyStatus,
     required this.parkingSlot,
     this.maintenanceOverride,
     this.parkingMaintenanceOverride,
@@ -45,7 +43,6 @@ class FlatModel {
     String? residentName,
     String? contactPhone,
     String? contactEmail,
-    String? occupancyStatus,
     String? parkingSlot,
     double? maintenanceOverride,
     double? parkingMaintenanceOverride,
@@ -62,7 +59,6 @@ class FlatModel {
       residentName: residentName ?? this.residentName,
       contactPhone: contactPhone ?? this.contactPhone,
       contactEmail: contactEmail ?? this.contactEmail,
-      occupancyStatus: occupancyStatus ?? this.occupancyStatus,
       parkingSlot: parkingSlot ?? this.parkingSlot,
       maintenanceOverride: maintenanceOverride ?? this.maintenanceOverride,
       parkingMaintenanceOverride:

@@ -51,12 +51,20 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  Future<void> login({required String email, required String password}) async {
+  Future<void> login({
+    String? username,
+    String? email,
+    required String password,
+  }) async {
     _isSubmitting = true;
     _restoreError = null;
     notifyListeners();
     try {
-      _session = await _repository.login(email: email, password: password);
+      _session = await _repository.login(
+        username: username,
+        email: email,
+        password: password,
+      );
       await _restoreSelectedMembership();
     } finally {
       _isSubmitting = false;
@@ -65,22 +73,20 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<void> register({
-    required String fullName,
-    required String email,
-    required String phone,
+    required String username,
+    required String invitationCode,
     required String password,
-    String? invitationToken,
+    required String confirmPassword,
   }) async {
     _isSubmitting = true;
     _restoreError = null;
     notifyListeners();
     try {
       _session = await _repository.register(
-        fullName: fullName,
-        email: email,
-        phone: phone,
+        username: username,
+        invitationCode: invitationCode,
         password: password,
-        invitationToken: invitationToken,
+        confirmPassword: confirmPassword,
       );
       await _restoreSelectedMembership();
     } finally {
@@ -98,6 +104,15 @@ class AuthController extends ChangeNotifier {
     }
     await _repository.selectMembership(membership.id);
     _selectedMembership = membership;
+    notifyListeners();
+  }
+
+  void chooseDashboardRole(String role) {
+    final membership = _selectedMembership;
+    if (membership == null || !membership.dashboardRoles.contains(role)) {
+      throw StateError('This role is not assigned to the selected membership.');
+    }
+    _selectedMembership = membership.withRole(role);
     notifyListeners();
   }
 

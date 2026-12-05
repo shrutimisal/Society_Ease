@@ -6,6 +6,7 @@ const Society = require('../src/modules/societies/society.model');
 const User = require('../src/modules/users/user.model');
 const Flat = require('../src/modules/flats/flat.model');
 const Membership = require('../src/modules/memberships/membership.model');
+const { toSocietyDTO } = require('../src/modules/societies/society.dto');
 
 // Helper to run doc.validate() without deprecated validateSync()
 const validateDoc = async (doc) => {
@@ -21,6 +22,7 @@ describe('[Unit] Society Model Tests', () => {
   test('validates successfully with all required fields', async () => {
     const society = new Society({
       name: 'Greenfield Heights CHS',
+      code: 'GHCHS',
       address: 'Plot 12, Sector 19',
       city: 'Navi Mumbai',
       state: 'Maharashtra',
@@ -40,6 +42,7 @@ describe('[Unit] Society Model Tests', () => {
 
     assert.ok(error);
     assert.ok(error.errors.name);
+    assert.ok(error.errors.code);
     assert.ok(error.errors.address);
     assert.ok(error.errors.city);
     assert.ok(error.errors.state);
@@ -49,6 +52,7 @@ describe('[Unit] Society Model Tests', () => {
   test('trims string fields and rejects negative totalWings', async () => {
     const society = new Society({
       name: '  Greenfield Heights  ',
+      code: '  ghchs  ',
       registrationNumber: '  MAH/123/2020  ',
       address: '  Plot 12  ',
       city: '  Mumbai  ',
@@ -58,6 +62,7 @@ describe('[Unit] Society Model Tests', () => {
     });
 
     assert.strictEqual(society.name, 'Greenfield Heights');
+    assert.strictEqual(society.code, 'GHCHS');
     assert.strictEqual(society.registrationNumber, 'MAH/123/2020');
     assert.strictEqual(society.address, 'Plot 12');
     assert.strictEqual(society.city, 'Mumbai');
@@ -67,6 +72,46 @@ describe('[Unit] Society Model Tests', () => {
     const error = await validateDoc(society);
     assert.ok(error);
     assert.ok(error.errors.totalWings);
+  });
+
+  test('stores declared flat count and validates maintenance configuration while preserving legacy records', async () => {
+    const oldSociety = new Society({ name: 'Old', code: 'OLD1', address: 'A', city: 'B', state: 'C', pincode: '1' });
+    assert.strictEqual(await validateDoc(oldSociety), null);
+    assert.strictEqual(oldSociety.maintenanceConfig.maintenanceMethod, undefined);
+    assert.strictEqual(oldSociety.totalFlats, 0);
+
+    const fixed = new Society({ name: 'Fixed', code: 'FIX1', address: 'A', city: 'B', state: 'C', pincode: '1', totalFlats: 40,
+      maintenanceConfig: { maintenanceMethod: 'fixed_per_flat', fixedMonthlyAmount: 3000, parkingPerSlot: 400, paymentCycle: 'monthly', dueDay: 10, interestRate: 1.5, gracePeriodDays: 7 } });
+    assert.strictEqual(await validateDoc(fixed), null);
+    assert.strictEqual(fixed.totalFlats, 40);
+    assert.strictEqual(fixed.maintenanceConfig.fixedMonthlyAmount, 3000);
+
+    const byBhk = new Society({ name: 'BHK', code: 'BHK1', address: 'A', city: 'B', state: 'C', pincode: '1',
+      maintenanceConfig: { maintenanceMethod: 'by_bhk', bhkRates: [{ bhkType: '1BHK', amount: 2000 }, { bhkType: '2BHK', amount: 3000 }, { bhkType: '3BHK', amount: 4000 }] } });
+    assert.strictEqual(await validateDoc(byBhk), null);
+    byBhk.maintenanceConfig.bhkRates[0].amount = 0;
+    assert.ok((await validateDoc(byBhk)).errors['maintenanceConfig.bhkRates.0.amount']);
+  });
+
+  test('rejects unsupported methods, invalid due day, negative rates, and fractional grace periods', async () => {
+    const society = new Society({ name: 'Invalid', code: 'INV1', address: 'A', city: 'B', state: 'C', pincode: '1', totalFlats: -1,
+      maintenanceConfig: { maintenanceMethod: 'per_sq_ft', fixedMonthlyAmount: -1, parkingPerSlot: -1, paymentCycle: 'quarterly', dueDay: 31, interestRate: -1, gracePeriodDays: 1.5 } });
+    const error = await validateDoc(society);
+    assert.ok(error.errors.totalFlats);
+    assert.ok(error.errors['maintenanceConfig.maintenanceMethod']);
+    assert.ok(error.errors['maintenanceConfig.fixedMonthlyAmount']);
+    assert.ok(error.errors['maintenanceConfig.parkingPerSlot']);
+    assert.ok(error.errors['maintenanceConfig.paymentCycle']);
+    assert.ok(error.errors['maintenanceConfig.dueDay']);
+    assert.ok(error.errors['maintenanceConfig.interestRate']);
+    assert.ok(error.errors['maintenanceConfig.gracePeriodDays']);
+  });
+
+  test('society DTO exposes configuration basics without internal activation fields', () => {
+    const dto = toSocietyDTO({ _id: new mongoose.Types.ObjectId(), name: 'Public', code: 'PUB1', address: 'A', city: 'B', state: 'C', pincode: '1', totalFlats: 12, activationCodeHash: 'secret', activationCodeEnabled: true });
+    assert.strictEqual(dto.totalFlats, 12);
+    assert.strictEqual(dto.activationCodeHash, undefined);
+    assert.strictEqual(dto.activationCodeEnabled, undefined);
   });
 });
 
@@ -84,14 +129,12 @@ describe('[Unit] User Model Tests', () => {
     assert.strictEqual(user.isActive, true);
   });
 
-  test('fails validation when required fields are missing', async () => {
+  test('requires account identity and password while allowing missing contact details', async () => {
     const user = new User({});
     const error = await validateDoc(user);
 
     assert.ok(error);
     assert.ok(error.errors.fullName);
-    assert.ok(error.errors.email);
-    assert.ok(error.errors.phone);
     assert.ok(error.errors.passwordHash);
   });
 
@@ -116,6 +159,14 @@ describe('[Unit] User Model Tests', () => {
     assert.strictEqual(emailIndexes.length, 1);
     assert.strictEqual(emailIndexes[0][0].email, 1);
     assert.strictEqual(emailIndexes[0][1].unique, true);
+    assert.strictEqual(emailIndexes[0][1].sparse, true);
+
+    const usernameIndexes = User.schema
+      .indexes()
+      .filter(([fields]) => fields.username !== undefined);
+    assert.strictEqual(usernameIndexes.length, 1);
+    assert.strictEqual(usernameIndexes[0][1].unique, true);
+    assert.strictEqual(usernameIndexes[0][1].sparse, true);
 
     assert.strictEqual(User.schema.paths.role, undefined);
   });
@@ -158,7 +209,6 @@ describe('[Unit] Flat Model Tests', () => {
 
     const error = await validateDoc(flat);
     assert.strictEqual(error, null);
-    assert.strictEqual(flat.isOccupied, true);
     assert.strictEqual(flat.society.toString(), societyId.toString());
   });
 
@@ -172,6 +222,7 @@ describe('[Unit] Flat Model Tests', () => {
     assert.ok(error.errors.society);
     assert.ok(error.errors.wing);
     assert.ok(error.errors.flatNumber);
+    assert.ok(error.errors.areaSqFt);
   });
 
   test('verifies society reference and compound unique index on society + wing + flatNumber', () => {
@@ -376,6 +427,15 @@ describe('[Unit] Membership Model Tests', () => {
     assert.ok(selfEscalateErr);
     assert.ok(selfEscalateErr.errors.role);
     assert.ok(selfEscalateErr.errors.status);
+
+    const selfRoleList = Membership.createSelfSignup({
+      user: userId,
+      society: societyId,
+    });
+    selfRoleList.roles = ['resident', 'treasurer'];
+    const selfRoleListErr = await validateDoc(selfRoleList);
+    assert.ok(selfRoleListErr);
+    assert.ok(selfRoleListErr.errors.roles);
   });
 
   test('blocks unauthorized query updates for role escalation or activation', async () => {
@@ -390,6 +450,23 @@ describe('[Unit] Membership Model Tests', () => {
           { $set: { status: 'active' } }
         ),
       /require an authorized backend operation/
+    );
+
+    await assert.rejects(
+      () =>
+        Membership.updateOne(
+          { user: userId },
+          { $addToSet: { roles: 'treasurer' } }
+        ).exec(),
+      /authorized backend operation/
+    );
+    await assert.rejects(
+      () =>
+        Membership.updateOne(
+          { user: userId },
+          { $set: { 'roles.0': 'treasurer' } }
+        ),
+      /authorized backend operation/
     );
 
     // Unapproved role escalation via updateOne is blocked
@@ -467,5 +544,14 @@ describe('[Unit] Membership Model Tests', () => {
       ([fields]) => fields.flat === 1 && fields.status === 1
     );
     assert.ok(flatStatusIdx);
+
+    const oneMembershipPerFlatIdx = indexes.find(
+      ([fields]) => fields.society === 1 && fields.flat === 1
+    );
+    assert.ok(oneMembershipPerFlatIdx);
+    assert.strictEqual(oneMembershipPerFlatIdx[1].unique, true);
+    assert.deepStrictEqual(oneMembershipPerFlatIdx[1].partialFilterExpression, {
+      flat: { $type: 'objectId' },
+    });
   });
 });

@@ -18,11 +18,24 @@ const Society = require('../src/modules/societies/society.model');
 const Flat = require('../src/modules/flats/flat.model');
 const Membership = require('../src/modules/memberships/membership.model');
 const AuditLog = require('../src/modules/audit/auditLog.model');
+const ResidentProfile = require('../src/modules/residentProfiles/residentProfile.model');
+const Invitation = require('../src/modules/invitations/invitation.model');
+const Payment = require('../src/modules/payments/payment.model');
 const {
   clearRevokedTokens,
 } = require('../src/modules/auth/tokenBlacklist.service');
 const { createAuthRateLimiter } = require('../src/middleware/rateLimit.middleware');
-const { JWT_ALGORITHM, JWT_ISSUER } = require('../src/utils/jwt');
+const adminService = require('../src/modules/admin/admin.service');
+const societyService = require('../src/modules/societies/society.service');
+const {
+  generateInvitationCode,
+  hashInvitationCode,
+} = require('../src/modules/invitations/invitation.utils');
+const {
+  JWT_ALGORITHM,
+  JWT_ISSUER,
+  signInvitationToken,
+} = require('../src/utils/jwt');
 
 /**
  * In-memory backing store + Mongoose hook runner so Phase 3 routes, DTOs,
@@ -35,6 +48,8 @@ const createInMemoryStore = () => {
     societies: new Map(),
     flats: new Map(),
     memberships: new Map(),
+    residentProfiles: new Map(),
+    invitations: new Map(),
     auditLogs: [],
   };
 
@@ -45,11 +60,17 @@ const createInMemoryStore = () => {
       this._select = fields;
       return this;
     },
+    lean() {
+      return this;
+    },
     populate(field) {
       this._populates.push(field);
       return this;
     },
     sort() {
+      return this;
+    },
+    session() {
       return this;
     },
     then(onFulfilled, onRejected) {
@@ -62,6 +83,14 @@ const createInMemoryStore = () => {
   const matchesQuery = (raw, query = {}) => {
     for (const [k, v] of Object.entries(query)) {
       if (v === undefined) continue;
+      if (v && typeof v === 'object' && !(v instanceof Date) && !v._bsontype) {
+        if (v.$gt !== undefined && !(raw[k] > v.$gt)) return false;
+        if (v.$ne !== undefined && String(raw[k]) === String(v.$ne)) return false;
+        if (v.$in !== undefined && !v.$in.some((value) => String(raw[k]) === String(value))) {
+          return false;
+        }
+        continue;
+      }
       if (String(raw[k]) !== String(v)) {
         return false;
       }
@@ -139,20 +168,35 @@ const createInMemoryStore = () => {
         })
       );
 
+      mock.method(User, 'exists', async (query = {}) =>
+        [...store.users.values()].some((raw) => matchesQuery(raw, query))
+      );
+
       mock.method(User, 'create', async (data) => {
-        const doc = new User(data);
-        await doc.validate();
-        for (const existing of store.users.values()) {
-          if (existing.email === doc.email) {
-            const dup = new Error('Duplicate email');
-            dup.code = 11000;
-            throw dup;
+        const createOne = async (input) => {
+          const doc = new User(input);
+          await doc.validate();
+          for (const existing of store.users.values()) {
+            if (
+              (doc.email && existing.email === doc.email) ||
+              (doc.username && existing.username === doc.username)
+            ) {
+              const dup = new Error('Duplicate user identifier');
+              dup.code = 11000;
+              throw dup;
+            }
           }
+          const raw = doc.toObject({ transform: false });
+          raw.createdAt = raw.createdAt || new Date();
+          store.users.set(String(raw._id), raw);
+          return hydrateUser(raw, false);
+        };
+        if (Array.isArray(data)) {
+          const results = [];
+          for (const input of data) results.push(await createOne(input));
+          return results;
         }
-        const raw = doc.toObject({ transform: false });
-        raw.createdAt = raw.createdAt || new Date();
-        store.users.set(String(raw._id), raw);
-        return hydrateUser(raw, false);
+        return createOne(data);
       });
 
       mock.method(Society, 'findById', (id) =>
@@ -161,6 +205,158 @@ const createInMemoryStore = () => {
           return raw ? Society.hydrate({ ...raw }) : null;
         })
       );
+
+
+      mock.method(Society, 'findOne', (query = {}) =>
+        makeChain((q) => {
+          for (const raw of store.societies.values()) {
+            if (matchesQuery(raw, query)) {
+              const society = Society.hydrate({ ...raw });
+              society.set('activationCodeHash', raw.activationCodeHash);
+              return society;
+            }
+          }
+          return null;
+        })
+      );
+
+
+      mock.method(Flat, 'find', (query = {}) =>
+        makeChain(() =>
+          [...store.flats.values()].filter((raw) => matchesQuery(raw, query))
+        )
+      );
+
+      mock.method(Flat, 'insertMany', async (documents) => {
+        const inserted = [];
+        for (const input of documents) {
+          const doc = new Flat(input);
+          await doc.validate();
+          const raw = doc.toObject({ transform: false });
+          store.flats.set(String(raw._id), raw);
+          inserted.push(Flat.hydrate({ ...raw }));
+        }
+        return inserted;
+      });
+
+      mock.method(ResidentProfile, 'exists', async (query = {}) =>
+        [...store.residentProfiles.values()].some((raw) =>
+          matchesQuery(raw, query)
+        )
+      );
+
+      mock.method(ResidentProfile, 'find', (query = {}) =>
+        makeChain(() =>
+          [...store.residentProfiles.values()].filter((raw) =>
+            matchesQuery(raw, query)
+          )
+        )
+      );
+
+      mock.method(ResidentProfile, 'insertMany', async (documents) => {
+        const inserted = [];
+        for (const input of documents) {
+          const doc = new ResidentProfile(input);
+          await doc.validate();
+          const raw = doc.toObject({ transform: false });
+          store.residentProfiles.set(String(raw._id), raw);
+          inserted.push(ResidentProfile.hydrate({ ...raw }));
+        }
+        return inserted;
+      });
+
+      mock.method(ResidentProfile, 'findOne', (query = {}) =>
+        makeChain(() => {
+          for (const raw of store.residentProfiles.values()) {
+            if (matchesQuery(raw, query)) return ResidentProfile.hydrate({ ...raw });
+          }
+          return null;
+        })
+      );
+      mock.method(ResidentProfile, 'findOneAndUpdate', (query = {}, update = {}) =>
+        makeChain(() => {
+          for (const raw of store.residentProfiles.values()) {
+            if (!matchesQuery(raw, query)) continue;
+            Object.assign(raw, update.$set || update);
+            return ResidentProfile.hydrate({ ...raw });
+          }
+          return null;
+        })
+      );
+      mock.method(Invitation, 'findOne', (query = {}) =>
+        makeChain(() => {
+          for (const raw of store.invitations.values()) {
+            if (matchesQuery(raw, query)) return Invitation.hydrate({ ...raw });
+          }
+          return null;
+        })
+      );
+      mock.method(Invitation, 'findOneAndUpdate', (query = {}, update = {}) =>
+        makeChain(() => {
+          for (const raw of store.invitations.values()) {
+            if (!matchesQuery(raw, query)) continue;
+            Object.assign(raw, update.$set || update);
+            return Invitation.hydrate({ ...raw });
+          }
+          return null;
+        })
+      );
+      mock.method(Invitation, 'create', async (documents) => {
+        const inputs = Array.isArray(documents) ? documents : [documents];
+        const inserted = [];
+        for (const input of inputs) {
+          const doc = new Invitation(input);
+          await doc.validate();
+          const raw = doc.toObject({ transform: false });
+          store.invitations.set(String(raw._id), raw);
+          inserted.push(Invitation.hydrate({ ...raw }));
+        }
+        return Array.isArray(documents) ? inserted : inserted[0];
+      });
+      let transactionTail = Promise.resolve();
+      mock.method(mongoose, 'startSession', async () => ({
+        async withTransaction(operation) {
+          const previous = transactionTail;
+          let unlock;
+          transactionTail = new Promise((resolve) => {
+            unlock = resolve;
+          });
+          await previous;
+          const snapshot = Object.fromEntries(
+            [
+              'users',
+              'flats',
+              'memberships',
+              'residentProfiles',
+              'invitations',
+            ].map(
+              (name) => [
+                name,
+                new Map(
+                  [...store[name].entries()].map(([key, value]) => [
+                    key,
+                    { ...value },
+                  ])
+                ),
+              ]
+            )
+          );
+          const auditLength = store.auditLogs.length;
+          try {
+            return await operation();
+          } catch (error) {
+            for (const [name, values] of Object.entries(snapshot)) {
+              store[name].clear();
+              for (const [key, value] of values) store[name].set(key, value);
+            }
+            store.auditLogs.length = auditLength;
+            throw error;
+          } finally {
+            unlock();
+          }
+        },
+        async endSession() {},
+      }));
 
       mock.method(Flat, 'findOne', (query = {}) =>
         makeChain(() => {
@@ -195,6 +391,20 @@ const createInMemoryStore = () => {
           return results;
         })
       );
+      mock.method(Membership, 'findById', (id) =>
+        makeChain((q) => {
+          const raw = store.memberships.get(String(id));
+          return raw ? hydrateMembership(raw, q._populates) : null;
+        })
+      );
+      mock.method(Membership.prototype, 'save', async function () {
+        await this.validate();
+        await execPreSaveHooks(Membership.schema, this);
+        const raw = this.toObject({ transform: false });
+        store.memberships.set(String(raw._id), raw);
+        this.isNew = false;
+        return this;
+      });
 
       mock.method(Membership, 'create', async (data) => {
         const doc = new Membership(data);
@@ -220,19 +430,64 @@ const createInMemoryStore = () => {
       });
 
       mock.method(AuditLog, 'create', async (data) => {
-        const doc = new AuditLog(data);
-        await doc.validate();
-        const raw = doc.toObject({ transform: false });
-        raw.createdAt = new Date();
-        store.auditLogs.push(raw);
-        return doc;
+        const createOne = async (input) => {
+          const doc = new AuditLog(input);
+          await doc.validate();
+          const raw = doc.toObject({ transform: false });
+          raw.createdAt = new Date();
+          store.auditLogs.push(raw);
+          return doc;
+        };
+        if (Array.isArray(data)) {
+          const results = [];
+          for (const input of data) results.push(await createOne(input));
+          return results;
+        }
+        return createOne(data);
+      });
+      mock.method(AuditLog, 'insertMany', async (documents) => {
+        const inserted = [];
+        for (const input of documents) {
+          const doc = new AuditLog(input);
+          await doc.validate();
+          const raw = doc.toObject({ transform: false });
+          raw.createdAt = new Date();
+          store.auditLogs.push(raw);
+          inserted.push(doc);
+        }
+        return inserted;
       });
     },
+    // seedSociety(overrides = {}) {
+    //   const id = new mongoose.Types.ObjectId();
+    //   const raw = {
+    //     _id: id,
+    //     name: overrides.name || 'Greenfield Heights CHS',
+    //     code: overrides.code || 'ABC',
+    //     wings: overrides.wings || ['A', 'B'],
+    //     registrationNumber: overrides.registrationNumber || 'REG-001',
+    //     address: 'Plot 12, Sector 19',
+    //     city: 'Navi Mumbai',
+    //     state: 'Maharashtra',
+    //     pincode: '400705',
+    //     totalWings: 2,
+    //     isActive: overrides.isActive ?? true,
+    //   };
+    //   store.societies.set(String(id), raw);
+    //   return raw;
+    // },
+
+
     seedSociety(overrides = {}) {
       const id = new mongoose.Types.ObjectId();
+      const activationCode =
+        overrides.activationCode || generateInvitationCode();
+
       const raw = {
         _id: id,
         name: overrides.name || 'Greenfield Heights CHS',
+        code: overrides.code || 'ABC',
+        wings: overrides.wings || ['A', 'B'],
         registrationNumber: overrides.registrationNumber || 'REG-001',
         address: 'Plot 12, Sector 19',
         city: 'Navi Mumbai',
@@ -240,10 +495,14 @@ const createInMemoryStore = () => {
         pincode: '400705',
         totalWings: 2,
         isActive: overrides.isActive ?? true,
+        activationCodeHash: hashInvitationCode(activationCode),
+        activationCodeEnabled: overrides.activationCodeEnabled ?? true,
       };
+
       store.societies.set(String(id), raw);
-      return raw;
+      return { ...raw, activationCode };
     },
+
     seedFlat(societyId, overrides = {}) {
       const id = new mongoose.Types.ObjectId();
       const raw = {
@@ -253,13 +512,40 @@ const createInMemoryStore = () => {
         flatNumber: overrides.flatNumber || '101',
         floor: 1,
         flatType: '2BHK',
-        isOccupied: true,
       };
       store.flats.set(String(id), raw);
       return raw;
     },
+    seedResidentProfile({ societyId, flatId, username = 'A-101-ABC' }) {
+      const profileId = new mongoose.Types.ObjectId();
+      const code = generateInvitationCode();
+      const invitationId = new mongoose.Types.ObjectId();
+      const profile = {
+        _id: profileId,
+        society: societyId,
+        flat: flatId,
+        username,
+        residentName: 'Resident One',
+        status: 'eligible',
+        user: null,
+      };
+      const invitation = {
+        _id: invitationId,
+        profile: profileId,
+        society: societyId,
+        flat: flatId,
+        codeHash: hashInvitationCode(code),
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        revokedAt: null,
+        consumedAt: null,
+      };
+      store.residentProfiles.set(String(profileId), profile);
+      store.invitations.set(String(invitationId), invitation);
+      return { profile, invitation, code };
+    },
     async seedUserAndMembership({
       email,
+      username,
       fullName = 'Seeded User',
       role = 'resident',
       status = 'active',
@@ -274,11 +560,12 @@ const createInMemoryStore = () => {
       const userRaw = {
         _id: userId,
         fullName,
-        email: email.toLowerCase(),
         phone: '+91 98200 00001',
         passwordHash,
         isActive,
         createdAt: new Date(),
+        ...(email ? { email: email.toLowerCase() } : {}),
+        ...(username ? { username } : {}),
       };
       store.users.set(String(userId), userRaw);
 
@@ -332,10 +619,13 @@ describe('[Unit] Phase 3 Authentication & Authorization Tests', () => {
   });
 
   beforeEach(() => {
+    process.env.RESIDENT_ONBOARDING_ENABLED = 'true';
     db.store.users.clear();
     db.store.societies.clear();
     db.store.flats.clear();
     db.store.memberships.clear();
+    db.store.residentProfiles.clear();
+    db.store.invitations.clear();
     db.store.auditLogs.length = 0;
     clearRevokedTokens();
   });
@@ -357,9 +647,363 @@ describe('[Unit] Phase 3 Authentication & Authorization Tests', () => {
     return { status: res.status, headers: res.headers, body: json };
   };
 
+  const issueInvitation = ({ email, societyId, flatId = null, role = 'resident' }) =>
+    signInvitationToken({
+      email,
+      societyId: String(societyId),
+      flatId: flatId ? String(flatId) : null,
+      role,
+      invitedBy: String(new mongoose.Types.ObjectId()),
+    }).token;
+
+  test('activates the assigned flat once, consumes its invitation, and supports username login', async () => {
+    const society = db.seedSociety();
+    const flat = db.seedFlat(society._id);
+    const { profile } = db.seedResidentProfile({
+  societyId: society._id,
+  flatId: flat._id,
+});
+const code = society.activationCode;
+    profile.assignedMembershipRole = 'treasurer';
+
+    const invalidCombination = await api('/api/v1/auth/register', {
+      method: 'POST',
+      body: {
+        username: 'A-102-ABC',
+        invitationCode: code,
+        password: 'StrongPassword1',
+        confirmPassword: 'StrongPassword1',
+      },
+    });
+    assert.strictEqual(invalidCombination.status, 401);
+
+    const wrongCode = await api('/api/v1/auth/register', {
+      method: 'POST',
+      body: {
+        username: profile.username,
+        invitationCode: generateInvitationCode(),
+        password: 'StrongPassword1',
+        confirmPassword: 'StrongPassword1',
+      },
+    });
+    assert.strictEqual(wrongCode.status, 401);
+
+    const registration = await api('/api/v1/auth/register', {
+      method: 'POST',
+      body: {
+        username: profile.username,
+        invitationCode: code,
+        password: 'StrongPassword1',
+        confirmPassword: 'StrongPassword1',
+      },
+    });
+
+    assert.strictEqual(registration.status, 201);
+    assert.ok(registration.body.data.accessToken);
+    assert.strictEqual(registration.body.data.user.username, profile.username);
+    assert.strictEqual(registration.body.data.user.passwordHash, undefined);
+    assert.strictEqual(registration.body.data.membership.status, 'active');
+    assert.strictEqual(registration.body.data.membership.role, 'treasurer');
+    assert.deepStrictEqual(registration.body.data.membership.roles, [
+      'resident',
+      'treasurer',
+    ]);
+    assert.deepStrictEqual(
+      registration.body.data.membership.dashboardPermissions,
+      ['resident', 'treasurer']
+    );
+    assert.strictEqual(
+      registration.body.data.membership.societyId,
+      String(society._id)
+    );
+    assert.strictEqual(
+      registration.body.data.membership.flatId,
+      String(flat._id)
+    );
+    assert.strictEqual(
+      db.store.residentProfiles.get(String(profile._id)).status,
+      'active'
+    );
+    assert.ok(db.store.residentProfiles.get(String(profile._id)).user);
+    assert.ok(
+      db.store.users.get(registration.body.data.user.id).passwordHash.startsWith('$2')
+    );
+    assert.strictEqual(db.store.auditLogs[0].action, 'RESIDENT_ACCOUNT_ACTIVATED');
+    assert.strictEqual(
+  db.store.auditLogs[0].metadata.activationMode,
+  'society_code'
+);
+
+    const reusedCode = await api('/api/v1/auth/register', {
+      method: 'POST',
+      body: {
+        username: profile.username,
+        invitationCode: code,
+        password: 'AnotherPassword1',
+        confirmPassword: 'AnotherPassword1',
+      },
+    });
+    assert.strictEqual(reusedCode.status, 401);
+    assert.strictEqual(db.store.users.size, 1);
+
+    const login = await api('/api/v1/auth/login', {
+      method: 'POST',
+      body: { username: profile.username, password: 'StrongPassword1' },
+    });
+    assert.strictEqual(login.status, 200);
+    assert.ok(login.body.data.accessToken);
+    assert.strictEqual(login.body.data.memberships.length, 1);
+    assert.strictEqual(login.body.data.memberships[0].status, 'active');
+    assert.deepStrictEqual(login.body.data.memberships[0].roles, [
+      'resident',
+      'treasurer',
+    ]);
+    assert.deepStrictEqual(
+      login.body.data.memberships[0].dashboardPermissions,
+      ['resident', 'treasurer']
+    );
+    assert.deepStrictEqual(
+      db.store.auditLogs[0].metadata.roles,
+      ['resident', 'treasurer']
+    );
+  });
+
+  test('imports flats through the resident workflow, then activates and logs in each role', async () => {
+    const society = db.seedSociety({ code: 'ABC', wings: ['A'] });
+    const actorId = new mongoose.Types.ObjectId();
+    const csvText =
+      'wing,flatNumber,residentName,ownerName,areaSqFt,flatType,parkingNumber,role\n' +
+      'A,101,Resident One,Owner One,850,2BHK,P-A101,Resident\n' +
+      'A,102,Treasurer One,Owner Two,900,2BHK,P-A102,Treasurer\n' +
+      'A,103,Secretary One,Owner Three,950,3BHK,,Secretary\n';
+
+    const imported = await adminService.importFlatsCsv({
+      societyId: society._id,
+      actorId,
+      csvText,
+    });
+    assert.strictEqual(imported.imported, true);
+    assert.strictEqual(imported.profiles.length, 3);
+    assert.strictEqual(db.store.flats.size, 3);
+    assert.strictEqual(db.store.residentProfiles.size, 3);
+
+    const usernames = imported.profiles.map((profile) => profile.username);
+    assert.deepStrictEqual(usernames, [
+      'A-101-ABC',
+      'A-102-ABC',
+      'A-103-ABC',
+    ]);
+    assert.strictEqual(new Set(usernames).size, usernames.length);
+
+    const code = society.activationCode;
+assert.ok(code);
+
+for (const [index, profile] of imported.profiles.entries()) {
+  const registration = await api('/api/v1/auth/register', {
+    method: 'POST',
+    body: {
+      username: profile.username,
+      invitationCode: code,
+      password: 'StrongPassword1',
+      confirmPassword: 'StrongPassword1',
+    },
+  });
+
+  assert.strictEqual(registration.status, 201);
+  assert.strictEqual(
+    registration.body.data.membership.societyId,
+    String(society._id)
+  );
+  assert.strictEqual(
+    registration.body.data.membership.flatId,
+    profile.flatId
+  );
+
+  const assignedRoles = [
+    ['resident'],
+    ['resident', 'treasurer'],
+    ['resident', 'secretary'],
+  ][index];
+
+  assert.deepStrictEqual(
+    registration.body.data.membership.roles,
+    assignedRoles
+  );
+  assert.deepStrictEqual(
+    registration.body.data.membership.dashboardPermissions,
+    assignedRoles
+  );
+
+  const login = await api('/api/v1/auth/login', {
+    method: 'POST',
+    body: { username: profile.username, password: 'StrongPassword1' },
+  });
+
+  assert.strictEqual(login.status, 200);
+  assert.deepStrictEqual(
+    login.body.data.memberships[0].dashboardPermissions,
+    assignedRoles
+  );
+  assert.strictEqual(login.body.data.memberships[0].flatId, profile.flatId);
+}
+
+    const wrongPassword = await api('/api/v1/auth/login', {
+      method: 'POST',
+      body: { username: usernames[0], password: 'WrongPassword1' },
+    });
+    assert.strictEqual(wrongPassword.status, 401);
+    const unknownUsername = await api('/api/v1/auth/login', {
+      method: 'POST',
+      body: { username: 'A-999-ABC', password: 'StrongPassword1' },
+    });
+    assert.strictEqual(unknownUsername.status, 401);
+  });
+
+  test('only one concurrent request can activate a designated flat', async () => {
+    const society = db.seedSociety();
+    const flat = db.seedFlat(society._id);
+    const { profile } = db.seedResidentProfile({
+  societyId: society._id,
+  flatId: flat._id,
+});
+const code = society.activationCode;
+    const submit = () =>
+      api('/api/v1/auth/register', {
+        method: 'POST',
+        body: {
+          username: profile.username,
+          invitationCode: code,
+          password: 'StrongPassword1',
+          confirmPassword: 'StrongPassword1',
+        },
+      });
+
+    const responses = await Promise.all([submit(), submit()]);
+    assert.deepStrictEqual(
+      responses.map((response) => response.status).sort(),
+      [201, 401]
+    );
+    assert.strictEqual(db.store.users.size, 1);
+    assert.strictEqual(db.store.memberships.size, 1);
+  });
+
+  test('rejects invalid or disabled society activation codes', async () => {
+  const society = db.seedSociety();
+  const flat = db.seedFlat(society._id);
+
+  const { profile } = db.seedResidentProfile({
+    societyId: society._id,
+    flatId: flat._id,
+  });
+
+  // Incorrect society activation code
+  const wrongCode = await api('/api/v1/auth/register', {
+    method: 'POST',
+    body: {
+      username: profile.username,
+      invitationCode: generateInvitationCode(),
+      password: 'StrongPassword1',
+      confirmPassword: 'StrongPassword1',
+    },
+  });
+
+  assert.strictEqual(wrongCode.status, 401);
+
+  // Disable the society activation code
+  db.store.societies.get(String(society._id)).activationCodeEnabled = false;
+
+  const disabledCode = await api('/api/v1/auth/register', {
+    method: 'POST',
+    body: {
+      username: profile.username,
+      invitationCode: society.activationCode,
+      password: 'StrongPassword1',
+      confirmPassword: 'StrongPassword1',
+    },
+  });
+
+  assert.strictEqual(disabledCode.status, 401);
+  assert.strictEqual(db.store.users.size, 0);
+});
+
+  test('blocks username login for invited and suspended memberships', async () => {
+    const society = db.seedSociety();
+    for (const [username, status] of [
+      ['A-101-ABC', 'invited'],
+      ['A-102-ABC', 'suspended'],
+    ]) {
+      await db.seedUserAndMembership({
+        username,
+        fullName: 'Resident Account',
+        societyId: society._id,
+        status,
+        password: 'ValidPassword1',
+      });
+      const response = await api('/api/v1/auth/login', {
+        method: 'POST',
+        body: { username, password: 'ValidPassword1' },
+      });
+      assert.strictEqual(response.status, 403);
+      assert.match(
+        response.body.message,
+        status === 'suspended' ? /suspended/i : /not activated/i
+      );
+    }
+
+    const inactiveSociety = db.seedSociety({ isActive: false });
+    await db.seedUserAndMembership({
+      username: 'A-103-ABC',
+      fullName: 'Resident Account',
+      societyId: inactiveSociety._id,
+      status: 'active',
+      password: 'ValidPassword1',
+    });
+    const inactiveResponse = await api('/api/v1/auth/login', {
+      method: 'POST',
+      body: { username: 'A-103-ABC', password: 'ValidPassword1' },
+    });
+    assert.strictEqual(inactiveResponse.status, 403);
+    assert.match(inactiveResponse.body.message, /inactive/i);
+  });
+
+  test('does not reassign a designated resident membership to a different flat', async () => {
+    const society = db.seedSociety();
+    const designatedFlat = db.seedFlat(society._id);
+    const otherFlat = db.seedFlat(society._id, { flatNumber: '102' });
+    const { user, membership } = await db.seedUserAndMembership({
+      username: 'A-101-ABC',
+      societyId: society._id,
+      flatId: designatedFlat._id,
+    });
+    const profile = {
+      _id: new mongoose.Types.ObjectId(),
+      society: society._id,
+      flat: designatedFlat._id,
+      user: user._id,
+      status: 'active',
+    };
+    db.store.residentProfiles.set(String(profile._id), profile);
+
+    await assert.rejects(
+      () =>
+        societyService.updateSocietyMember({
+          societyId: society._id,
+          membershipId: String(membership._id),
+          adminUserId: new mongoose.Types.ObjectId(),
+          flatId: String(otherFlat._id),
+        }),
+      /designated resident flat cannot be changed/
+    );
+  });
+
   test('registers a new user, hashes password, returns safe DTO, and blocks duplicate email', async () => {
     const society = db.seedSociety();
     const flat = db.seedFlat(society._id);
+    const invitationToken = issueInvitation({
+      email: 'Aarav.Patel@Example.COM',
+      societyId: society._id,
+      flatId: flat._id,
+    });
 
     const res = await api('/api/v1/auth/register', {
       method: 'POST',
@@ -368,8 +1012,7 @@ describe('[Unit] Phase 3 Authentication & Authorization Tests', () => {
         email: 'Aarav.Patel@Example.COM',
         phone: '+91 98201 11223',
         password: 'StrongPassword1',
-        societyId: String(society._id),
-        flatId: String(flat._id),
+        invitationToken,
       },
     });
 
@@ -395,9 +1038,45 @@ describe('[Unit] Phase 3 Authentication & Authorization Tests', () => {
         email: 'aarav.patel@example.com',
         phone: '+91 98201 11223',
         password: 'StrongPassword1',
+        invitationToken,
       },
     });
     assert.strictEqual(dupRes.status, 409);
+  });
+
+  test('requires an invitation and rejects client-selected society or flat', async () => {
+    const society = db.seedSociety();
+    const flat = db.seedFlat(society._id);
+    const registration = {
+      fullName: 'Uninvited Resident',
+      email: 'uninvited@example.com',
+      phone: '+91 98201 11223',
+      password: 'StrongPassword1',
+    };
+
+    const publicRegistration = await api('/api/v1/auth/register', {
+      method: 'POST',
+      body: registration,
+    });
+    assert.strictEqual(publicRegistration.status, 403);
+    assert.match(publicRegistration.body.message, /invitation is required/i);
+
+    const clientSelectedFlat = await api('/api/v1/auth/register', {
+      method: 'POST',
+      body: {
+        ...registration,
+        invitationToken: issueInvitation({
+          email: registration.email,
+          societyId: society._id,
+          flatId: flat._id,
+        }),
+        societyId: String(society._id),
+        flatId: String(flat._id),
+      },
+    });
+    assert.strictEqual(clientSelectedFlat.status, 400);
+    assert.match(clientSelectedFlat.body.message, /cannot specify societyId or flatId/i);
+    assert.strictEqual(db.store.users.size, 0);
   });
 
   test('prevents residents from assigning themselves Treasurer, Secretary, Admin, or active status on registration', async () => {
@@ -781,6 +1460,87 @@ describe('[Unit] Phase 3 Authentication & Authorization Tests', () => {
     assert.strictEqual(registerWithInvite.status, 201);
     assert.strictEqual(registerWithInvite.body.data.membership.role, 'secretary');
     assert.strictEqual(registerWithInvite.body.data.membership.status, 'invited');
+  });
+
+  test('preserves assigned committee roles when a society admin updates only a flat', async () => {
+    const society = db.seedSociety();
+    const flat = db.seedFlat(society._id);
+    await db.seedUserAndMembership({
+      email: 'role-admin@example.com',
+      societyId: society._id,
+      role: 'admin',
+      status: 'active',
+    });
+    const { membership } = await db.seedUserAndMembership({
+      email: 'assigned-treasurer@example.com',
+      societyId: society._id,
+      role: 'treasurer',
+      status: 'active',
+    });
+    const adminLogin = await api('/api/v1/auth/login', {
+      method: 'POST',
+      body: {
+        email: 'role-admin@example.com',
+        password: 'Password123',
+      },
+    });
+
+    const response = await api(
+      `/api/v1/societies/${society._id}/members/${membership._id}`,
+      {
+        method: 'PATCH',
+        token: adminLogin.body.data.accessToken,
+        body: { flatId: String(flat._id) },
+      }
+    );
+
+    assert.strictEqual(response.status, 200);
+    assert.strictEqual(response.body.data.membership.role, 'treasurer');
+    assert.deepStrictEqual(response.body.data.membership.roles, [
+      'resident',
+      'treasurer',
+    ]);
+  });
+
+  test('prevents a Treasurer from verifying their own offline payment', async () => {
+    const society = db.seedSociety();
+    const { user } = await db.seedUserAndMembership({
+      email: 'self-approving.treasurer@example.com',
+      societyId: society._id,
+      role: 'treasurer',
+      status: 'active',
+    });
+    const login = await api('/api/v1/auth/login', {
+      method: 'POST',
+      body: {
+        email: 'self-approving.treasurer@example.com',
+        password: 'Password123',
+      },
+    });
+    const paymentId = new mongoose.Types.ObjectId();
+    const payment = {
+      _id: paymentId,
+      payer: user._id,
+      status: 'pending_verification',
+      verification: {},
+    };
+    mock.method(Payment, 'findOne', () => ({
+      session: async () => payment,
+    }));
+    const response = await api(
+      `/api/v1/societies/${society._id}/payments/${paymentId}/verification`,
+      {
+        method: 'PATCH',
+        token: login.body.data.accessToken,
+        body: { decision: 'approve' },
+      }
+    );
+
+    assert.strictEqual(response.status, 403);
+    assert.strictEqual(
+      response.body.message,
+      'Treasurers cannot verify their own payments'
+    );
   });
 
   test('enforces rate limiting on auth endpoints returning HTTP 429', async () => {

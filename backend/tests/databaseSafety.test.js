@@ -23,14 +23,25 @@ describe('[Unit] Database safety configuration', () => {
     );
   });
 
-  test('preserves the prior environment-based automatic-index default', () => {
+  test('disables automatic index creation by default in every environment', () => {
     assert.strictEqual(
       connectDB.resolveAutoIndex({ NODE_ENV: 'production' }),
       false
     );
     assert.strictEqual(
       connectDB.resolveAutoIndex({ NODE_ENV: 'development' }),
-      true
+      false
+    );
+  });
+
+  test('does not permit automatic index creation in production', () => {
+    assert.throws(
+      () =>
+        connectDB.resolveAutoIndex({
+          NODE_ENV: 'production',
+          MONGODB_AUTO_INDEX: 'true',
+        }),
+      /reviewed index migration/
     );
   });
 

@@ -4,7 +4,6 @@ class FinanceFlat {
     required this.societyId,
     required this.wing,
     required this.flatNumber,
-    required this.isOccupied,
     this.floor,
     this.areaSqFt,
     this.flatType,
@@ -21,7 +20,6 @@ class FinanceFlat {
   final double? areaSqFt;
   final String? flatType;
   final String? parkingNumber;
-  final bool isOccupied;
   final double? maintenanceRateOverride;
   final double? parkingChargeOverride;
 
@@ -36,7 +34,6 @@ class FinanceFlat {
     areaSqFt: _optionalNumber(json['areaSqFt']),
     flatType: _optionalString(json['flatType']),
     parkingNumber: _optionalString(json['parkingNumber']),
-    isOccupied: json['isOccupied'] == true,
     maintenanceRateOverride: _optionalNumber(json['maintenanceRateOverride']),
     parkingChargeOverride: _optionalNumber(json['parkingChargeOverride']),
   );
@@ -221,42 +218,86 @@ class FinanceReceipt {
 
 class MaintenanceConfig {
   const MaintenanceConfig({
-    required this.maintenancePerSqFt,
+    this.maintenanceMethod,
+    this.fixedMonthlyAmount,
+    this.bhkRates = const [],
+    this.paymentCycle,
+    this.interestRate,
+    this.gracePeriodDays,
+    required this.dueDay,
     required this.parkingPerSlot,
+    required this.maintenancePerSqFt,
     required this.waterPerSqFt,
     required this.sinkingFundPerSqFt,
     required this.repairFundPerSqFt,
     required this.otherPerFlat,
-    required this.dueDay,
   });
 
-  final double maintenancePerSqFt;
+  final String? maintenanceMethod;
+  final double? fixedMonthlyAmount;
+  final List<BhkRate> bhkRates;
+  final String? paymentCycle;
+  final double? interestRate;
+  final int? gracePeriodDays;
+  final int dueDay;
   final double parkingPerSlot;
+
+  // Retained for societies that still use the legacy per-area method.
+  final double maintenancePerSqFt;
   final double waterPerSqFt;
   final double sinkingFundPerSqFt;
   final double repairFundPerSqFt;
   final double otherPerFlat;
-  final int dueDay;
 
   factory MaintenanceConfig.fromJson(Map<String, dynamic> json) =>
       MaintenanceConfig(
-        maintenancePerSqFt: _number(
-          json['maintenancePerSqFt'],
-          'maintenancePerSqFt',
-        ),
-        parkingPerSlot: _number(json['parkingPerSlot'], 'parkingPerSlot'),
-        waterPerSqFt: _number(json['waterPerSqFt'], 'waterPerSqFt'),
-        sinkingFundPerSqFt: _number(
-          json['sinkingFundPerSqFt'],
-          'sinkingFundPerSqFt',
-        ),
-        repairFundPerSqFt: _number(
-          json['repairFundPerSqFt'],
-          'repairFundPerSqFt',
-        ),
-        otherPerFlat: _number(json['otherPerFlat'], 'otherPerFlat'),
-        dueDay: _int(json['dueDay'], 'dueDay'),
+        maintenanceMethod: _optionalString(json['maintenanceMethod']),
+        fixedMonthlyAmount: _optionalNumber(json['fixedMonthlyAmount']),
+        bhkRates: _array(
+          json['bhkRates'],
+        ).map(BhkRate.fromJson).toList(growable: false),
+        paymentCycle: _optionalString(json['paymentCycle']),
+        interestRate: _optionalNumber(json['interestRate']),
+        gracePeriodDays: _optionalInt(json['gracePeriodDays']),
+        dueDay: _intOrZero(json['dueDay']),
+        parkingPerSlot: _numberOrZero(json['parkingPerSlot']),
+        maintenancePerSqFt: _numberOrZero(json['maintenancePerSqFt']),
+        waterPerSqFt: _numberOrZero(json['waterPerSqFt']),
+        sinkingFundPerSqFt: _numberOrZero(json['sinkingFundPerSqFt']),
+        repairFundPerSqFt: _numberOrZero(json['repairFundPerSqFt']),
+        otherPerFlat: _numberOrZero(json['otherPerFlat']),
       );
+}
+
+class BhkRate {
+  const BhkRate({required this.bhkType, required this.amount});
+
+  final String bhkType;
+  final double amount;
+
+  factory BhkRate.fromJson(Map<String, dynamic> json) => BhkRate(
+    bhkType: _string(json, 'bhkType'),
+    amount: _number(json['amount'], 'bhkRates.amount'),
+  );
+}
+
+double? maintenanceAmountForFlat(FinanceFlat flat, MaintenanceConfig config) {
+  final method = config.maintenanceMethod?.trim().toLowerCase();
+  if (method == 'fixed_per_flat') return config.fixedMonthlyAmount;
+  if (method == 'by_bhk') {
+    final flatType = flat.flatType?.trim().toUpperCase();
+    if (flatType == null || flatType.isEmpty) return null;
+    for (final rate in config.bhkRates) {
+      if (rate.bhkType.trim().toUpperCase() == flatType) return rate.amount;
+    }
+    return null;
+  }
+  if (method == null || method.isEmpty) {
+    final area = flat.areaSqFt;
+    if (area == null) return null;
+    return area * (flat.maintenanceRateOverride ?? config.maintenancePerSqFt);
+  }
+  return null;
 }
 
 class FinanceDashboard {
@@ -303,7 +344,7 @@ class FinanceDashboard {
     return FinanceDashboard(
       role: _string(json, 'role'),
       flatId: _optionalString(json['flatId']),
-      flatCount: _intOrZero(flats['occupied']),
+      flatCount: _intOrZero(flats['total']),
       billCount: _intOrZero(billStats['count']),
       billedAmount: _numberOrZero(billStats['billedAmount']),
       outstandingAmount: _numberOrZero(billStats['outstandingAmount']),

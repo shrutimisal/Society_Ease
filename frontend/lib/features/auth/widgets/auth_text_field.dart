@@ -7,6 +7,7 @@ class AuthTextField extends StatelessWidget {
     required this.label,
     this.hint,
     this.keyboardType,
+    this.textCapitalization = TextCapitalization.none,
     this.textInputAction,
     this.obscureText = false,
     this.autofillHints,
@@ -20,6 +21,7 @@ class AuthTextField extends StatelessWidget {
   final String label;
   final String? hint;
   final TextInputType? keyboardType;
+  final TextCapitalization textCapitalization;
   final TextInputAction? textInputAction;
   final bool obscureText;
   final Iterable<String>? autofillHints;
@@ -33,6 +35,7 @@ class AuthTextField extends StatelessWidget {
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
+      textCapitalization: textCapitalization,
       textInputAction: textInputAction,
       obscureText: obscureText,
       maxLines: maxLines,

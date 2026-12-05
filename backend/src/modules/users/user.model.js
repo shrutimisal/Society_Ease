@@ -9,15 +9,21 @@ const userSchema = new mongoose.Schema(
     },
     email: {
       type: String,
-      required: [true, 'Email is required'],
       lowercase: true,
       trim: true,
-      unique: true,
+      default: undefined,
+    },
+    username: {
+      type: String,
+      uppercase: true,
+      trim: true,
+      match: [/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/, 'Username has an invalid format'],
+      default: undefined,
     },
     phone: {
       type: String,
-      required: [true, 'Phone number is required'],
       trim: true,
+      default: undefined,
     },
     passwordHash: {
       type: String,
@@ -45,6 +51,9 @@ const userSchema = new mongoose.Schema(
     },
   }
 );
+
+userSchema.index({ email: 1 }, { unique: true, sparse: true, name: 'email_1' });
+userSchema.index({ username: 1 }, { unique: true, sparse: true });
 
 const User = mongoose.model('User', userSchema);
 

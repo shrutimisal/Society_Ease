@@ -93,7 +93,7 @@ class _FinanceBillingPageState extends State<FinanceBillingPage> {
       builder: (context) => AlertDialog(
         title: const Text('Generate monthly bills?'),
         content: Text(
-          'This creates server-calculated bills for occupied flats for '
+          'This creates server-calculated bills for every flat for '
           '${_monthName(cycle.month)} ${cycle.year}. A billing cycle cannot '
           'be generated twice.',
         ),

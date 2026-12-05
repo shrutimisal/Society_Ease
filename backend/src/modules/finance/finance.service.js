@@ -118,23 +118,36 @@ const updateMaintenanceConfig = async ({ societyId, actorId, updates }) => {
 
 const calculateBillCharges = (flat, config) => {
   const area = Number(flat.areaSqFt);
-  if (!Number.isFinite(area) || area <= 0) {
+  const legacy = !config.maintenanceMethod;
+  if (legacy && (!Number.isFinite(area) || area <= 0)) {
     throw new AppError(
       `Flat ${flat.wing}-${flat.flatNumber} must have a positive areaSqFt before billing`,
       409
     );
   }
-  if (config.maintenancePerSqFt <= 0) {
+  if (legacy && config.maintenancePerSqFt <= 0) {
     throw new AppError(
       'Configure a positive maintenancePerSqFt rate before generating bills',
       409
     );
   }
 
-  const rate = flat.maintenanceRateOverride ?? config.maintenancePerSqFt;
-  if (rate <= 0) {
+  let maintenance;
+  let rate = null;
+  if (config.maintenanceMethod === 'fixed_per_flat') {
+    maintenance = config.fixedMonthlyAmount;
+  } else if (config.maintenanceMethod === 'by_bhk') {
+    const bhkRate = (config.bhkRates || []).find(
+      (entry) => entry.bhkType === String(flat.flatType || '').trim().toUpperCase()
+    );
+    maintenance = bhkRate?.amount;
+  } else {
+    rate = flat.maintenanceRateOverride ?? config.maintenancePerSqFt;
+    maintenance = rate * area;
+  }
+  if (!Number.isFinite(maintenance) || maintenance <= 0) {
     throw new AppError(
-      `Flat ${flat.wing}-${flat.flatNumber} must have a positive maintenance rate`,
+      `Configure a positive maintenance amount for flat ${flat.wing}-${flat.flatNumber}`,
       409
     );
   }
@@ -143,10 +156,10 @@ const calculateBillCharges = (flat, config) => {
     ? flat.parkingChargeOverride ?? config.parkingPerSlot
     : 0;
   const chargeBreakdown = {
-    maintenance: roundCurrency(rate * area),
-    water: roundCurrency(config.waterPerSqFt * area),
-    sinkingFund: roundCurrency(config.sinkingFundPerSqFt * area),
-    repairFund: roundCurrency(config.repairFundPerSqFt * area),
+    maintenance: roundCurrency(maintenance),
+    water: roundCurrency((config.waterPerSqFt || 0) * (area || 0)),
+    sinkingFund: roundCurrency((config.sinkingFundPerSqFt || 0) * (area || 0)),
+    repairFund: roundCurrency((config.repairFundPerSqFt || 0) * (area || 0)),
     parking: roundCurrency(parking),
     other: roundCurrency(config.otherPerFlat),
   };
@@ -163,9 +176,12 @@ const calculateBillCharges = (flat, config) => {
     chargeBreakdown,
     totalAmount,
     billingCalculationSnapshot: {
-      areaSqFt: area,
+      areaSqFt: Number.isFinite(area) ? area : null,
       rates: {
+        maintenanceMethod: config.maintenanceMethod || 'legacy_per_sq_ft',
         maintenancePerSqFt: rate,
+        fixedMonthlyAmount: config.fixedMonthlyAmount ?? null,
+        bhkRates: config.bhkRates ?? [],
         waterPerSqFt: config.waterPerSqFt,
         sinkingFundPerSqFt: config.sinkingFundPerSqFt,
         repairFundPerSqFt: config.repairFundPerSqFt,
@@ -199,14 +215,14 @@ const generateBills = async ({
 
   const [society, flats] = await Promise.all([
     Society.findById(societyId),
-    Flat.find({ society: societyId, isOccupied: true }).sort({
+    Flat.find({ society: societyId }).sort({
       wing: 1,
       flatNumber: 1,
     }),
   ]);
   if (!society) throw new AppError('Society not found', 404);
   if (flats.length === 0) {
-    throw new AppError('No occupied flats are available for billing', 409);
+    throw new AppError('No flats are available for billing', 409);
   }
 
   const config = toMaintenanceConfigDTO(society);
@@ -449,6 +465,9 @@ const verifyOfflinePayment = async ({
       }
       if (payment.status !== 'pending_verification') {
         throw new AppError('Only pending offline payments can be verified', 409);
+      }
+      if (String(payment.payer) === String(actorId)) {
+        throw new AppError('Treasurers cannot verify their own payments', 403);
       }
 
       if (decision === 'reject') {
@@ -695,7 +714,7 @@ const dashboard = async ({ societyId, membership }) => {
   }
 
   const [flatCount, billStats, paymentStats] = await Promise.all([
-    Flat.countDocuments({ society: societyId, isOccupied: true }),
+    Flat.countDocuments({ society: societyId }),
     Bill.aggregate([
       { $match: { society: new mongoose.Types.ObjectId(societyId) } },
       {
@@ -771,7 +790,7 @@ const dashboard = async ({ societyId, membership }) => {
   const paymentSummary = paymentStats[0] || {};
   return {
     role: membership.role,
-    flats: { occupied: flatCount },
+    flats: { total: flatCount },
     bills: {
       count: billSummary.billCount || 0,
       billedAmount: billSummary.billed || 0,

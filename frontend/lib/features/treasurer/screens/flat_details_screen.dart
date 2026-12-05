@@ -101,10 +101,6 @@ class FlatDetailsScreen extends StatelessWidget {
                         '${liveFlat.type} (${liveFlat.carpetAreaSqFt} sq.ft carpet)',
                   ),
                   _InfoItem(
-                    label: 'Occupancy Status',
-                    value: liveFlat.occupancyStatus,
-                  ),
-                  _InfoItem(
                     label: 'Allotted Parking',
                     value: liveFlat.hasParking
                         ? 'Yes · ${liveFlat.parkingSlot}'

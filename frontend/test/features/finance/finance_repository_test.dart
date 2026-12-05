@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/core/network/api_client.dart';
 import 'package:frontend/core/storage/session_storage.dart';
+import 'package:frontend/features/finance/data/finance_models.dart';
 import 'package:frontend/features/finance/data/finance_repository.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -28,6 +29,91 @@ class _MemorySessionStorage implements SessionStorage {
 }
 
 void main() {
+  test('maps current maintenance configuration fields and rates', () {
+    final config = MaintenanceConfig.fromJson({
+      'maintenanceMethod': 'by_bhk',
+      'fixedMonthlyAmount': null,
+      'bhkRates': [
+        {'bhkType': '1BHK', 'amount': 2000},
+        {'bhkType': '2BHK', 'amount': 3000},
+      ],
+      'paymentCycle': 'monthly',
+      'interestRate': 1.5,
+      'gracePeriodDays': 5,
+      'dueDay': 10,
+      'parkingPerSlot': 500,
+      'maintenancePerSqFt': 0,
+      'waterPerSqFt': 0,
+      'sinkingFundPerSqFt': 0,
+      'repairFundPerSqFt': 0,
+      'otherPerFlat': 0,
+    });
+
+    expect(config.maintenanceMethod, 'by_bhk');
+    expect(config.fixedMonthlyAmount, isNull);
+    expect(config.bhkRates.map((rate) => rate.amount), [2000, 3000]);
+    expect(config.paymentCycle, 'monthly');
+    expect(config.interestRate, 1.5);
+    expect(config.gracePeriodDays, 5);
+    expect(config.dueDay, 10);
+    expect(config.parkingPerSlot, 500);
+  });
+
+  test('previews fixed and BHK rates without applying legacy area rates', () {
+    const flat = FinanceFlat(
+      id: 'flat-1',
+      societyId: 'society-1',
+      wing: 'A',
+      flatNumber: '101',
+      areaSqFt: 800,
+      flatType: '2BHK',
+      maintenanceRateOverride: 99,
+    );
+    final bhkConfig = MaintenanceConfig.fromJson({
+      'maintenanceMethod': 'by_bhk',
+      'bhkRates': [
+        {'bhkType': '2BHK', 'amount': 3000},
+      ],
+      'paymentCycle': 'monthly',
+      'dueDay': 10,
+      'parkingPerSlot': 500,
+      'maintenancePerSqFt': 0,
+      'waterPerSqFt': 0,
+      'sinkingFundPerSqFt': 0,
+      'repairFundPerSqFt': 0,
+      'otherPerFlat': 0,
+    });
+    final fixedConfig = MaintenanceConfig.fromJson({
+      'maintenanceMethod': 'fixed_per_flat',
+      'fixedMonthlyAmount': 2400,
+      'paymentCycle': 'monthly',
+      'dueDay': 10,
+      'parkingPerSlot': 500,
+      'maintenancePerSqFt': 99,
+      'waterPerSqFt': 0,
+      'sinkingFundPerSqFt': 0,
+      'repairFundPerSqFt': 0,
+      'otherPerFlat': 0,
+    });
+
+    expect(maintenanceAmountForFlat(flat, bhkConfig), 3000);
+    expect(maintenanceAmountForFlat(flat, fixedConfig), 2400);
+    expect(
+      maintenanceAmountForFlat(
+        const FinanceFlat(
+          id: 'flat-2',
+          societyId: 'society-1',
+          wing: 'A',
+          flatNumber: '102',
+          areaSqFt: 800,
+          flatType: '3BHK',
+        ),
+        bhkConfig,
+      ),
+      isNull,
+    );
+  });
+
   test('maps society dashboard summaries without client-side totals', () async {
     final client = _client(
       (request) async => http.Response(
@@ -36,7 +122,7 @@ void main() {
           'data': {
             'dashboard': {
               'role': 'treasurer',
-              'flats': {'occupied': 140},
+              'flats': {'total': 140},
               'bills': {
                 'count': 140,
                 'billedAmount': 420000,
@@ -86,7 +172,6 @@ void main() {
               'areaSqFt': 800,
               'flatType': '2BHK',
               'parkingNumber': 'P-A-101',
-              'isOccupied': true,
               'maintenanceRateOverride': 3.25,
               'parkingChargeOverride': null,
             },

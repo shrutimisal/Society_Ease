@@ -48,8 +48,17 @@ completion and Razorpay integration are not implemented. Password reset is
 unavailable because the backend has no secure reset endpoint. PDF receipt export
 is also not included; receipts are viewable as digital details in the app.
 
-The receipt-index migration is opt-in and must only be run with an approved
-backup and database preflight. It is not run at app startup.
+Resident registration requires the preloaded assigned username, a unique
+one-time invitation code, password, and password confirmation. The backend
+activates the designated Resident membership only after validating and
+consuming that invitation. Login uses username and password; legacy email login
+continues to work for existing accounts. Contact details are preloaded where
+available but are not verified; SMS/email OTP is not configured.
+
+The first-society admin workflow and required database index migration are
+documented in `backend/docs/first-society-onboarding.md`. No migration is run at
+app startup. The separate receipt-index migration is also opt-in and requires
+its own approved backup and database preflight.
 
 ## Validate
 

@@ -149,8 +149,15 @@ class _FlatDirectoryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final area = flat.areaSqFt;
-    final rate = flat.maintenanceRateOverride ?? config.maintenancePerSqFt;
-    final maintenance = area == null ? null : area * rate;
+    final method = config.maintenanceMethod?.trim().toLowerCase();
+    final maintenance = maintenanceAmountForFlat(flat, config);
+    final maintenanceSource = switch (method) {
+      'fixed_per_flat' => 'fixed monthly amount',
+      'by_bhk' => 'BHK rate',
+      null || '' =>
+        flat.maintenanceRateOverride == null ? 'society rate' : 'flat override',
+      _ => 'configured rate',
+    };
     final parking = flat.hasParking
         ? flat.parkingChargeOverride ?? config.parkingPerSlot
         : 0.0;
@@ -170,9 +177,6 @@ class _FlatDirectoryCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
-                ),
-                FinanceStatusBadge(
-                  status: flat.isOccupied ? 'active' : 'vacant',
                 ),
               ],
             ),
@@ -200,8 +204,16 @@ class _FlatDirectoryCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 'Maintenance preview ${financeMoney(maintenance)}/month'
-                '${flat.maintenanceRateOverride == null ? ' · society rate' : ' · flat override'}',
+                ' · $maintenanceSource',
                 style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ] else if (method == 'by_bhk') ...[
+              const SizedBox(height: 4),
+              Text(
+                'Maintenance preview unavailable · no matching BHK rate',
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
               ),
             ],
             if (canEditRates) ...[
@@ -603,7 +615,7 @@ class AccountPage extends StatelessWidget {
         style: Theme.of(context).textTheme.titleLarge,
       ),
       Text(
-        user.email,
+        user.email ?? 'Email not provided',
         textAlign: TextAlign.center,
         style: Theme.of(
           context,
