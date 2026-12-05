@@ -1,16 +1,23 @@
 const { toIdString, toUserDTO } = require('../auth/auth.dto');
+const {
+  getMembershipRoles,
+  getDashboardPermissions,
+} = require('../memberships/membership.roles');
 
 const toSocietyDTO = (society) => {
   if (!society) return null;
   return {
     id: toIdString(society._id || society.id),
     name: society.name,
+    code: society.code || null,
     registrationNumber: society.registrationNumber || null,
     address: society.address,
     city: society.city,
     state: society.state,
     pincode: society.pincode,
     totalWings: society.totalWings ?? 0,
+    totalFlats: society.totalFlats ?? 0,
+    wings: Array.isArray(society.wings) ? society.wings : [],
     isActive: Boolean(society.isActive),
   };
 };
@@ -22,12 +29,16 @@ const toFlatDTO = (flat) => {
     wing: flat.wing,
     flatNumber: flat.flatNumber,
     floor: flat.floor ?? null,
+    areaSqFt: flat.areaSqFt ?? null,
     flatType: flat.flatType ?? null,
+    parkingNumber: flat.parkingNumber ?? null,
+    parkingDetails: flat.parkingDetails ?? null,
   };
 };
 
 const toMembershipDTO = (membership) => {
   if (!membership) return null;
+  const roles = getMembershipRoles(membership);
 
   const dto = {
     id: toIdString(membership._id || membership.id),
@@ -35,6 +46,8 @@ const toMembershipDTO = (membership) => {
     societyId: toIdString(membership.society),
     flatId: toIdString(membership.flat),
     role: membership.role,
+    roles,
+    dashboardPermissions: getDashboardPermissions(roles),
     status: membership.status,
     invitedBy: toIdString(membership.invitedBy),
     approvedBy: toIdString(membership.approvedBy),

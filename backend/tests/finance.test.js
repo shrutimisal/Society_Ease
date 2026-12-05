@@ -1,10 +1,16 @@
-const { test, describe } = require('node:test');
+const { test, describe, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
 const AppError = require('../src/utils/appError');
 const Bill = require('../src/modules/bills/bill.model');
 const Receipt = require('../src/modules/receipts/receipt.model');
-const { calculateBillCharges } = require('../src/modules/finance/finance.service');
+const {
+  calculateBillCharges,
+  generateBills,
+} = require('../src/modules/finance/finance.service');
+const Society = require('../src/modules/societies/society.model');
+const Flat = require('../src/modules/flats/flat.model');
+const AuditLog = require('../src/modules/audit/auditLog.model');
 const {
   validateMaintenanceConfigInput,
   validateFlatChargeInput,
@@ -16,6 +22,72 @@ const {
 const { toPaymentDTO } = require('../src/modules/finance/finance.dto');
 
 describe('[Unit] Finance API validation and calculation', () => {
+  test('generates maintenance bills for every flat', async () => {
+    const societyId = new mongoose.Types.ObjectId();
+    const actorId = new mongoose.Types.ObjectId();
+    const flats = [
+      {
+        _id: new mongoose.Types.ObjectId(),
+        society: societyId,
+        wing: 'A',
+        flatNumber: '101',
+        areaSqFt: 800,
+      },
+      {
+        _id: new mongoose.Types.ObjectId(),
+        society: societyId,
+        wing: 'A',
+        flatNumber: '102',
+        areaSqFt: 900,
+      },
+    ];
+    let flatQuery;
+    mock.method(Bill, 'exists', async () => null);
+    mock.method(Society, 'findById', async () => ({
+      maintenanceConfig: {
+        maintenancePerSqFt: 2,
+        dueDay: 28,
+      },
+    }));
+    mock.method(Flat, 'find', (query) => {
+      flatQuery = query;
+      const cursor = {
+        sort() {
+          return cursor;
+        },
+        then(resolve, reject) {
+          return Promise.resolve(flats).then(resolve, reject);
+        },
+      };
+      return cursor;
+    });
+    mock.method(Bill, 'create', async (documents) =>
+      documents.map((document) => ({
+        ...document,
+        _id: new mongoose.Types.ObjectId(),
+        createdAt: new Date(),
+      }))
+    );
+    mock.method(AuditLog, 'insertMany', async () => []);
+
+    try {
+      const bills = await generateBills({
+        societyId,
+        actorId,
+        billingMonth: 12,
+        billingYear: 2026,
+      });
+      assert.deepStrictEqual(flatQuery, { society: societyId });
+      assert.strictEqual(bills.length, 2);
+      assert.deepStrictEqual(
+        bills.map((bill) => bill.flatId),
+        flats.map((flat) => String(flat._id))
+      );
+    } finally {
+      mock.restoreAll();
+    }
+  });
+
   test('validates finite, non-negative financial configuration and safe due day', () => {
     assert.deepStrictEqual(
       validateMaintenanceConfigInput({
@@ -37,6 +109,41 @@ describe('[Unit] Finance API validation and calculation', () => {
       () => validateMaintenanceConfigInput({ societyId: new mongoose.Types.ObjectId() }),
       /not allowed/
     );
+  });
+
+  test('validates supported maintenance choices and separately stored late and parking configuration', () => {
+    assert.deepStrictEqual(validateMaintenanceConfigInput({
+      maintenanceMethod: 'fixed_per_flat', fixedMonthlyAmount: 3000,
+      parkingPerSlot: 500, paymentCycle: 'monthly', dueDay: 10,
+      interestRate: 1.25, gracePeriodDays: 5,
+    }), {
+      maintenanceMethod: 'fixed_per_flat', fixedMonthlyAmount: 3000,
+      parkingPerSlot: 500, paymentCycle: 'monthly', dueDay: 10,
+      interestRate: 1.25, gracePeriodDays: 5,
+    });
+    assert.deepStrictEqual(validateMaintenanceConfigInput({
+      maintenanceMethod: 'by_bhk', bhkRates: [{ bhkType: '1bhk', amount: 2000 }, { bhkType: '2BHK', amount: 3000 }],
+    }).bhkRates, [{ bhkType: '1BHK', amount: 2000 }, { bhkType: '2BHK', amount: 3000 }]);
+    assert.deepStrictEqual(validateMaintenanceConfigInput({ interestRate: 1000001, gracePeriodDays: 1000001 }), { interestRate: 1000001, gracePeriodDays: 1000001 });
+    for (const invalid of [
+      { maintenanceMethod: 'per_sq_ft' },
+      { maintenanceMethod: 'fixed_per_flat', fixedMonthlyAmount: 0 },
+      { maintenanceMethod: 'by_bhk', bhkRates: [{ bhkType: '1BHK', amount: 2 }, { bhkType: '1bhk', amount: 3 }] },
+      { bhkRates: [{ bhkType: '1BHK', amount: -2 }] },
+      { paymentCycle: 'quarterly' }, { parkingPerSlot: -1 },
+      { interestRate: -1 }, { gracePeriodDays: 1.5 },
+    ]) assert.throws(() => validateMaintenanceConfigInput(invalid), AppError);
+  });
+
+  test('calculates flat maintenance by fixed amount or configured BHK, with parking only for assigned slots', () => {
+    const flat = { wing: 'A', flatNumber: '101', areaSqFt: 800, flatType: '2BHK', parkingNumber: null };
+    const fixed = calculateBillCharges(flat, { maintenanceMethod: 'fixed_per_flat', fixedMonthlyAmount: 3000, parkingPerSlot: 500 });
+    assert.strictEqual(fixed.chargeBreakdown.maintenance, 3000);
+    assert.strictEqual(fixed.chargeBreakdown.parking, 0);
+    const byBhk = calculateBillCharges({ ...flat, parkingNumber: 'P-01' }, { maintenanceMethod: 'by_bhk', bhkRates: [{ bhkType: '1BHK', amount: 2000 }, { bhkType: '2BHK', amount: 3200 }], parkingPerSlot: 500 });
+    assert.strictEqual(byBhk.chargeBreakdown.maintenance, 3200);
+    assert.strictEqual(byBhk.chargeBreakdown.parking, 500);
+    assert.throws(() => calculateBillCharges({ ...flat, flatType: '4BHK' }, { maintenanceMethod: 'by_bhk', bhkRates: [{ bhkType: '2BHK', amount: 3200 }] }), /positive maintenance amount/);
   });
 
   test('rejects client-supplied bill amounts and validates billing cycle', () => {

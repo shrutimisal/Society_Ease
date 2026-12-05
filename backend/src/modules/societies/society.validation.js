@@ -67,8 +67,13 @@ const validateUpdateMemberInput = (body) => {
     }
   }
 
-  const { status, role, flatId } = body;
-  if (status === undefined && role === undefined && flatId === undefined) {
+  const { status, role, roles, flatId } = body;
+  if (
+    status === undefined &&
+    role === undefined &&
+    roles === undefined &&
+    flatId === undefined
+  ) {
     throw new AppError(
       'At least one of status, role, or flatId must be provided',
       400
@@ -76,6 +81,9 @@ const validateUpdateMemberInput = (body) => {
   }
 
   const result = {};
+  if (role !== undefined && roles !== undefined) {
+    throw new AppError('Provide either role or roles, not both', 400);
+  }
 
   if (status !== undefined) {
     if (typeof status !== 'string' || !VALID_STATUSES.includes(status.trim())) {
@@ -95,6 +103,22 @@ const validateUpdateMemberInput = (body) => {
       );
     }
     result.role = role.trim();
+  }
+
+  if (roles !== undefined) {
+    if (
+      !Array.isArray(roles) ||
+      roles.length === 0 ||
+      roles.some(
+        (value) => typeof value !== 'string' || !VALID_ROLES.includes(value.trim())
+      )
+    ) {
+      throw new AppError(
+        `Roles must be a non-empty array containing only: ${VALID_ROLES.join(', ')}`,
+        400
+      );
+    }
+    result.roles = [...new Set(roles.map((value) => value.trim()))];
   }
 
   if (flatId !== undefined) {

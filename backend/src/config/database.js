@@ -2,18 +2,23 @@ const mongoose = require('mongoose');
 
 const resolveAutoIndex = (environment = process.env) => {
   const configured = environment.MONGODB_AUTO_INDEX;
+  if (configured === 'true' && environment.NODE_ENV === 'production') {
+    throw new Error(
+      'MONGODB_AUTO_INDEX cannot be enabled in production; use a reviewed index migration'
+    );
+  }
   if (configured === 'true') return true;
   if (configured === 'false') return false;
   if (configured !== undefined) {
     throw new Error('MONGODB_AUTO_INDEX must be "true" or "false"');
   }
-  return environment.NODE_ENV !== 'production';
+  return false;
 };
 
 const connectDB = async ({
   exitOnFailure = true,
   autoIndex = resolveAutoIndex(),
-  autoCreate = true,
+  autoCreate = false,
   serverSelectionTimeoutMS = 10000,
 } = {}) => {
   const mongoUri = process.env.MONGODB_URI;

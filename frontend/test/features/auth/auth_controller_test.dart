@@ -63,7 +63,8 @@ void main() {
                     'id': 'membership-treasurer',
                     'societyId': 'society-2',
                     'society': {'id': 'society-2', 'name': 'Second Society'},
-                    'role': 'treasurer',
+                    'role': 'resident',
+                    'roles': ['resident', 'treasurer'],
                     'status': 'active',
                   },
                   {
@@ -98,8 +99,11 @@ void main() {
 
       await controller.chooseMembership(controller.activeMemberships.last);
 
-      expect(controller.selectedMembership?.role, 'treasurer');
+      expect(controller.selectedMembership?.role, 'resident');
       expect(storage.membershipId, 'membership-treasurer');
+
+      controller.chooseDashboardRole('treasurer');
+      expect(controller.selectedMembership?.role, 'treasurer');
     },
   );
 }

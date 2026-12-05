@@ -12,7 +12,6 @@ const toFlatDTO = (flat) => ({
   areaSqFt: flat.areaSqFt ?? null,
   flatType: flat.flatType ?? null,
   parkingNumber: flat.parkingNumber ?? null,
-  isOccupied: Boolean(flat.isOccupied),
   maintenanceRateOverride: flat.maintenanceRateOverride ?? null,
   parkingChargeOverride: flat.parkingChargeOverride ?? null,
 });
@@ -83,6 +82,12 @@ const toReceiptDTO = (receipt) => ({
 const toMaintenanceConfigDTO = (society) => {
   const config = society.maintenanceConfig || {};
   return {
+    maintenanceMethod: config.maintenanceMethod ?? null,
+    fixedMonthlyAmount: config.fixedMonthlyAmount ?? null,
+    bhkRates: config.bhkRates ?? [],
+    paymentCycle: config.paymentCycle ?? 'monthly',
+    interestRate: config.interestRate ?? null,
+    gracePeriodDays: config.gracePeriodDays ?? null,
     maintenancePerSqFt: config.maintenancePerSqFt ?? 0,
     parkingPerSlot: config.parkingPerSlot ?? 0,
     waterPerSqFt: config.waterPerSqFt ?? 0,

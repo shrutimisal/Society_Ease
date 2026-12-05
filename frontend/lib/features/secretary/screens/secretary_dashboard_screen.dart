@@ -151,7 +151,7 @@ class SecretaryDashboardScreen extends StatelessWidget {
                   child: MetricCard(
                     title: 'Flats Compliance',
                     value: '$paidFlats / $totalFlats',
-                    subtitle: '94% Occupancy rate',
+                    subtitle: 'All flats included in billing',
                     icon: Icons.apartment,
                     iconColor: AppColors.navy,
                     iconBgColor: AppColors.blueSoft,

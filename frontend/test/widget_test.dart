@@ -42,7 +42,7 @@ class _TestAuth {
       baseUrl: 'https://api.example.test/api/v1',
       client: MockClient(
         (_) async => http.Response(
-          '{"success":false,"message":"Invalid email or password"}',
+          '{"success":false,"message":"Invalid username or password"}',
           401,
         ),
       ),
@@ -127,7 +127,7 @@ void main() {
     expect(find.text('Explore demo roles'), findsNothing);
   });
 
-  testWidgets('login requires email and password', (tester) async {
+  testWidgets('login requires assigned username and password', (tester) async {
     final auth = _TestAuth();
     addTearDown(auth.dispose);
     await openLogin(tester, auth);
@@ -135,21 +135,24 @@ void main() {
     await tester.tap(find.text('Log in'));
     await tester.pump();
 
-    expect(find.text('Email is required'), findsOneWidget);
+    expect(find.text('Username is required'), findsOneWidget);
     expect(find.text('Password is required'), findsOneWidget);
   });
 
-  testWidgets('login rejects an invalid email', (tester) async {
+  testWidgets('login rejects an invalid username', (tester) async {
     final auth = _TestAuth();
     addTearDown(auth.dispose);
     await openLogin(tester, auth);
 
-    await tester.enterText(find.byType(TextFormField).at(0), 'not-an-email');
+    await tester.enterText(find.byType(TextFormField).at(0), 'not a username');
     await tester.enterText(find.byType(TextFormField).at(1), 'secret');
     await tester.tap(find.text('Log in'));
     await tester.pump();
 
-    expect(find.text('Enter a valid email address'), findsOneWidget);
+    expect(
+      find.text('Enter the assigned username from your invitation'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('password visibility toggles', (tester) async {
@@ -181,14 +184,14 @@ void main() {
 
     await tester.enterText(
       find.byType(TextFormField).at(0),
-      'resident@society.com',
+      'A-101-ABC',
     );
     await tester.enterText(find.byType(TextFormField).at(1), 'secret');
     await tester.tap(find.text('Log in'));
     await tester.pump();
 
     await tester.pumpAndSettle();
-    expect(find.text('Invalid email or password'), findsOneWidget);
+    expect(find.text('Invalid username or password'), findsOneWidget);
     expect(find.text('Welcome Back'), findsOneWidget);
   });
 
@@ -223,23 +226,26 @@ void main() {
     );
   });
 
-  testWidgets('society invitation token is carried into registration', (
+  testWidgets('resident invitation code is carried into registration', (
     tester,
   ) async {
     await tester.pumpWidget(
       MaterialApp(theme: AppTheme.light, home: const SocietyJoinScreen()),
     );
     expect(find.text('Join your society'), findsOneWidget);
-    await tester.enterText(find.byType(TextFormField).first, 'INVITE-123');
+    await tester.enterText(
+      find.byType(TextFormField).first,
+      'SE-7K9P-X4QM',
+    );
     await tester.tap(find.text('Continue to registration'));
     await tester.pumpAndSettle();
     expect(find.text('Create your account'), findsOneWidget);
     expect(
       tester
-          .widget<TextFormField>(find.byType(TextFormField).last)
+          .widget<TextFormField>(find.byType(TextFormField).at(1))
           .controller
           ?.text,
-      'INVITE-123',
+      'SE-7K9P-X4QM',
     );
   });
 

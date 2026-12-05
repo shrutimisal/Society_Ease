@@ -305,7 +305,7 @@ class _FlatCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${flat.type} · Floor ${flat.floor} · ${flat.occupancyStatus} · ${flat.hasParking ? "Parking ${flat.parkingSlot}" : "No parking"}',
+                        '${flat.type} · Floor ${flat.floor} · ${flat.hasParking ? "Parking ${flat.parkingSlot}" : "No parking"}',
                         style: const TextStyle(
                           fontSize: 12,
                           color: AppColors.textSecondary,

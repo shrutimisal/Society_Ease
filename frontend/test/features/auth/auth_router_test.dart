@@ -127,7 +127,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byType(TextFormField).at(0),
-      'resident@example.test',
+      'A-101-ABC',
     );
     await tester.enterText(find.byType(TextFormField).at(1), 'valid-pass-1');
     await tester.tap(find.text('Log in'));

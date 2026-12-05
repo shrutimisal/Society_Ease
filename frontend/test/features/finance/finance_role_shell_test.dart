@@ -81,7 +81,7 @@ void main() {
             if (role == 'resident') 'flatId': 'flat-1',
             if (role == 'resident')
               'bills': {'count': 0, 'billedAmount': 0, 'outstandingAmount': 0},
-            if (role != 'resident') 'flats': {'occupied': 140},
+            if (role != 'resident') 'flats': {'total': 140},
             if (role != 'resident')
               'bills': {'count': 0, 'billedAmount': 0, 'outstandingAmount': 0},
             if (role != 'resident') 'collections': {'completedAmount': 0},
@@ -114,7 +114,6 @@ void main() {
               'areaSqFt': 800,
               'flatType': '2BHK',
               'parkingNumber': 'P-A-101',
-              'isOccupied': true,
             },
           ],
         },
@@ -140,6 +139,7 @@ void main() {
     societyId: 'society-1',
     societyName: 'Sample Society',
     role: role,
+    roles: [role],
     status: 'active',
     flatId: role == 'resident' ? 'flat-1' : null,
     flatNumber: role == 'resident' ? 'A-101' : null,
@@ -149,6 +149,7 @@ void main() {
     id: 'user-1',
     fullName: 'Demo Member',
     email: 'member@example.test',
+    username: 'A-101-ABC',
     phone: '9876543210',
   );
   return (

@@ -31,13 +31,24 @@ class AuthRepository {
   }
 
   Future<AuthSession> login({
-    required String email,
+    String? username,
+    String? email,
     required String password,
   }) async {
+    final identifier = username != null
+        ? username.trim().toUpperCase()
+        : email?.trim();
+    if (identifier == null || identifier.isEmpty) {
+      throw ArgumentError('A username is required.');
+    }
     final response = await _apiClient.post(
       ApiEndpoints.login,
       authenticated: false,
-      body: {'email': email.trim(), 'password': password},
+      body: {
+        if (username != null) 'username': identifier,
+        if (username == null) 'email': identifier,
+        'password': password,
+      },
     );
     final data = _requiredData(response);
     final token = data['accessToken'];
@@ -51,22 +62,16 @@ class AuthRepository {
   }
 
   Future<AuthSession> register({
-    required String fullName,
-    required String email,
-    required String phone,
+    required String username,
+    required String invitationCode,
     required String password,
-    String? societyId,
-    String? flatId,
-    String? invitationToken,
+    required String confirmPassword,
   }) async {
     final body = <String, Object?>{
-      'fullName': fullName.trim(),
-      'email': email.trim(),
-      'phone': phone.trim(),
+      'username': username.trim().toUpperCase(),
+      'invitationCode': invitationCode.trim().toUpperCase(),
       'password': password,
-      'societyId': ?societyId,
-      'flatId': ?flatId,
-      'invitationToken': ?invitationToken?.trim(),
+      'confirmPassword': confirmPassword,
     };
     final response = await _apiClient.post(
       ApiEndpoints.register,
@@ -82,6 +87,9 @@ class AuthRepository {
     }
     await _sessionStorage.writeToken(token);
 
+    if (data['memberships'] is List) {
+      return AuthSession.fromProfile(data);
+    }
     final profile = await _apiClient.get(ApiEndpoints.currentUser);
     return AuthSession.fromProfile(_requiredData(profile));
   }

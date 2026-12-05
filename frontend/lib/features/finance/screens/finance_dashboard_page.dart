@@ -63,7 +63,7 @@ class FinanceDashboardPage extends StatelessWidget {
               ]
             : [
                 FinanceMetricCard(
-                  label: 'Occupied flats',
+                  label: 'Total flats',
                   value: '${dashboard.flatCount}',
                   icon: Icons.apartment_outlined,
                 ),

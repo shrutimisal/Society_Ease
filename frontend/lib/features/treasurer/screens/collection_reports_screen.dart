@@ -325,7 +325,7 @@ class CollectionReportsScreen extends StatelessWidget {
                                   ),
                                 ),
                                 Text(
-                                  '${f.type} · ${f.occupancyStatus}',
+                                  f.type,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(

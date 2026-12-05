@@ -66,7 +66,10 @@ const requireRole = (...allowedRoles) => {
         throw new AppError('Active society membership is required', 403);
       }
 
-      if (!allowedRoles.includes(req.membership.role)) {
+      const membershipRoles = Array.isArray(req.membership.roles)
+        ? req.membership.roles
+        : [req.membership.role];
+      if (!allowedRoles.some((role) => membershipRoles.includes(role))) {
         throw new AppError(
           `Insufficient permissions. Required role: ${allowedRoles.join(' or ')}`,
           403

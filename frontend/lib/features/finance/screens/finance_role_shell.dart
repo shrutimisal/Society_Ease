@@ -94,6 +94,21 @@ class _FinanceRoleShellState extends State<FinanceRoleShell> {
           ],
         ),
         actions: [
+          if (widget.membership.dashboardRoles.length > 1)
+            PopupMenuButton<String>(
+              tooltip: 'Switch dashboard',
+              icon: const Icon(Icons.swap_horiz),
+              onSelected: AuthProvider.of(context).chooseDashboardRole,
+              itemBuilder: (context) => [
+                for (final role in widget.membership.dashboardRoles)
+                  PopupMenuItem(
+                    value: role,
+                    child: Text(
+                      '${role[0].toUpperCase()}${role.substring(1)} dashboard',
+                    ),
+                  ),
+              ],
+            ),
           IconButton(
             tooltip: 'Refresh',
             onPressed: _refresh,

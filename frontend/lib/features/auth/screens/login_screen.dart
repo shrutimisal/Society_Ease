@@ -20,7 +20,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
+  final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
 
   bool _obscurePassword = true;
@@ -28,22 +28,24 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _showErrors = false;
   String? _errorMessage;
 
-  static final RegExp _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+  static final RegExp _usernamePattern = RegExp(
+    r'^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$',
+  );
 
   @override
   void dispose() {
-    _emailController.dispose();
+    _usernameController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
-  String? _validateEmail(String? value) {
-    final email = value?.trim() ?? '';
-    if (email.isEmpty) {
-      return 'Email is required';
+  String? _validateUsername(String? value) {
+    final username = value?.trim() ?? '';
+    if (username.isEmpty) {
+      return 'Username is required';
     }
-    if (!_emailPattern.hasMatch(email)) {
-      return 'Enter a valid email address';
+    if (!_usernamePattern.hasMatch(username)) {
+      return 'Enter the assigned username from your invitation';
     }
     return null;
   }
@@ -71,7 +73,7 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _submitting = true);
     try {
       await authController.login(
-        email: _emailController.text,
+        username: _usernameController.text,
         password: _passwordController.text,
       );
       if (mounted) {
@@ -142,13 +144,14 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           const SizedBox(height: 28),
                           AuthTextField(
-                            controller: _emailController,
-                            label: 'Email',
-                            hint: 'name@email.com',
-                            keyboardType: TextInputType.emailAddress,
+                            controller: _usernameController,
+                            label: 'Assigned username',
+                            hint: 'A-101-ABC',
+                            keyboardType: TextInputType.text,
+                            textCapitalization: TextCapitalization.characters,
                             textInputAction: TextInputAction.next,
-                            autofillHints: const [AutofillHints.email],
-                            validator: _validateEmail,
+                            autofillHints: const [AutofillHints.username],
+                            validator: _validateUsername,
                           ),
                           const SizedBox(height: 16),
                           AuthTextField(

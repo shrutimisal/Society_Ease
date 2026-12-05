@@ -306,9 +306,6 @@ class SocietyRepository extends ChangeNotifier {
               contactPhone: '+91 98${(20000000 + nameIndex * 137) % 99999999}',
               contactEmail:
                   '${residentName.toLowerCase().replaceAll(' ', '.')}@example.com',
-              occupancyStatus: (floor == 3 && flatSeq == 2)
-                  ? 'Tenant'
-                  : 'Owner Occupied',
               parkingSlot: parkingSlot,
               currentDue: 0.0,
               paymentStatus: 'paid',

@@ -12,6 +12,8 @@ const AUDIT_ENTITY_TYPES = Object.freeze([
   'Bill',
   'Payment',
   'Receipt',
+  'ResidentProfile',
+  'Invitation',
 ]);
 
 const AUDIT_ACTIONS = Object.freeze([
@@ -26,6 +28,11 @@ const AUDIT_ACTIONS = Object.freeze([
   'MEMBERSHIP_ACTIVATED',
   'MEMBERSHIP_ROLE_CHANGED',
   'MEMBERSHIP_SUSPENDED',
+  'RESIDENT_PROFILE_CREATED',
+  'RESIDENT_USERNAME_CHANGED',
+  'INVITATION_ISSUED',
+  'INVITATION_REVOKED',
+  'RESIDENT_ACCOUNT_ACTIVATED',
   'BILL_GENERATED',
   'BILL_MARKED_OVERDUE',
   'BILL_MARKED_PAID',

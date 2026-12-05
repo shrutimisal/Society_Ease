@@ -34,7 +34,7 @@ class _SocietyJoinScreenState extends State<SocietyJoinScreen> {
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) =>
-              RegistrationScreen(invitationToken: _codeController.text.trim()),
+              RegistrationScreen(invitationCode: _codeController.text.trim()),
         ),
       );
     }
@@ -78,7 +78,7 @@ class _SocietyJoinScreenState extends State<SocietyJoinScreen> {
                         ),
                         const SizedBox(height: 8),
                         const Text(
-                          'Enter the invitation token provided by your society committee. The server validates it and links your membership; access may require committee approval.',
+                          'Enter the one-time invitation code provided privately by your society administrator.',
                           style: TextStyle(
                             color: AppColors.textSecondary,
                             fontSize: 15,
@@ -88,7 +88,7 @@ class _SocietyJoinScreenState extends State<SocietyJoinScreen> {
                         const SizedBox(height: 28),
                         AuthTextField(
                           controller: _codeController,
-                          label: 'Society invitation token',
+                          label: 'Invitation code',
                           textInputAction: TextInputAction.done,
                           validator: _required,
                           onFieldSubmitted: (_) => _continue(),

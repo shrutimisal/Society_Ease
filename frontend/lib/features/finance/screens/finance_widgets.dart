@@ -175,7 +175,6 @@ class FinanceStatusBadge extends StatelessWidget {
     final (label, color, background) = switch (normalized) {
       'paid' ||
       'completed' => ('Paid', AppColors.success, AppColors.successSoft),
-      'active' => ('Occupied', AppColors.success, AppColors.successSoft),
       'pending_verification' || 'initiated' => (
         'Pending verification',
         AppColors.blue,
@@ -187,7 +186,6 @@ class FinanceStatusBadge extends StatelessWidget {
         AppColors.errorSoft,
       ),
       'invited' => ('Invited', AppColors.blue, AppColors.blueSoft),
-      'vacant' => ('Vacant', AppColors.textSecondary, AppColors.fieldFill),
       _ => ('Unpaid', AppColors.textSecondary, AppColors.fieldFill),
     };
     return Container(

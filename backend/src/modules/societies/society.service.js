@@ -5,6 +5,7 @@ const User = require('../users/user.model');
 const Society = require('./society.model');
 const Flat = require('../flats/flat.model');
 const Membership = require('../memberships/membership.model');
+const ResidentProfile = require('../residentProfiles/residentProfile.model');
 const AuditLog = require('../audit/auditLog.model');
 const { toSocietyDTO, toFlatDTO, toMembershipDTO } = require('./society.dto');
 
@@ -25,6 +26,7 @@ const listUserSocieties = async (userId) => {
         membership: {
           id: String(membership._id),
           role: membership.role,
+          roles: toMembershipDTO(membership).roles,
           status: membership.status,
           flatId: membership.flat
             ? String(membership.flat._id || membership.flat)
@@ -54,6 +56,16 @@ const inviteMember = async ({
     const flat = await Flat.findOne({ _id: flatId, society: societyId });
     if (!flat) {
       throw new AppError('Flat not found in this society', 404);
+    }
+    const residentProfile = await ResidentProfile.findOne({
+      society: societyId,
+      flat: flatId,
+    }).select('_id');
+    if (residentProfile) {
+      throw new AppError(
+        'Use the designated resident account invitation workflow for this flat',
+        409
+      );
     }
   }
 
@@ -135,7 +147,9 @@ const inviteMember = async ({
 const listSocietyMembers = async ({ societyId, status, role }) => {
   const filter = { society: societyId };
   if (status) filter.status = status;
-  if (role) filter.role = role;
+  if (role) {
+    filter.$or = [{ role }, { roles: role }];
+  }
 
   const memberships = await Membership.find(filter)
     .populate('user')
@@ -151,6 +165,7 @@ const updateSocietyMember = async ({
   adminUserId,
   status,
   role,
+  roles,
   flatId,
 }) => {
   if (!mongoose.Types.ObjectId.isValid(membershipId)) {
@@ -168,7 +183,11 @@ const updateSocietyMember = async ({
 
   const isTargetSelf = String(membership.user) === String(adminUserId);
   if (isTargetSelf) {
-    if (status === 'suspended' || (role !== undefined && role !== 'admin')) {
+    if (
+      status === 'suspended' ||
+      (role !== undefined && role !== 'admin') ||
+      (roles !== undefined && !roles.includes('admin'))
+    ) {
       throw new AppError(
         'Administrators cannot suspend or demote their own membership',
         400
@@ -180,20 +199,58 @@ const updateSocietyMember = async ({
   }
 
   if (flatId !== undefined) {
+    const assignedProfile = await ResidentProfile.findOne({
+      society: societyId,
+      user: membership.user,
+    });
+    if (
+      assignedProfile &&
+      String(flatId || '') !== String(assignedProfile.flat)
+    ) {
+      throw new AppError(
+        'The designated resident flat cannot be changed',
+        409
+      );
+    }
     if (flatId !== null) {
       const flat = await Flat.findOne({ _id: flatId, society: societyId });
       if (!flat) {
         throw new AppError('Flat not found in this society', 404);
+      }
+      const reservedProfile = await ResidentProfile.findOne({
+        society: societyId,
+        flat: flatId,
+      });
+      if (
+        reservedProfile &&
+        String(reservedProfile.user || '') !== String(membership.user)
+      ) {
+        throw new AppError(
+          'This flat is reserved for its designated resident account',
+          409
+        );
       }
     }
     membership.flat = flatId;
   }
 
   const previousRole = membership.role;
+  const previousRoles = Array.isArray(membership.roles)
+    ? [...membership.roles]
+    : [membership.role];
   const previousStatus = membership.status;
 
   if (role !== undefined) {
     membership.role = role;
+    membership.roles = [role];
+  } else if (roles !== undefined) {
+    membership.roles = roles;
+    if (!roles.includes(membership.role)) {
+      membership.role =
+        roles.find((assignedRole) =>
+          ['treasurer', 'secretary', 'admin'].includes(assignedRole)
+        ) || roles[0];
+    }
   }
 
   if (status !== undefined) {
@@ -225,6 +282,8 @@ const updateSocietyMember = async ({
     metadata: {
       previousRole,
       newRole: membership.role,
+      previousRoles,
+      newRoles: membership.roles,
       previousStatus,
       newStatus: membership.status,
     },
