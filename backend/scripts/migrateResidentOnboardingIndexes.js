@@ -159,7 +159,7 @@ if (!process.argv.includes(confirmationFlag)) {
         try {
           await users.createIndex(
             { email: 1 },
-            { unique: true, sparse: true, name: 'email_1' }
+            { unique: true, sparse: true, name: 'email_1_sparse' }
           );
         } catch (error) {
           if (oldOptions) {

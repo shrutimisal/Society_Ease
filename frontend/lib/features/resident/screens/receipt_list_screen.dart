@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/currency_formatter.dart';
-import '../../../data/models/receipt_model.dart';
-import '../../../data/society_provider.dart';
+import '../../finance/screens/finance_widgets.dart';
 import '../../shared/widgets/empty_state.dart';
+import '../data/resident_finance_state.dart';
+import '../data/resident_finance_route.dart';
 import 'receipt_details_screen.dart';
 
 class ReceiptListScreen extends StatelessWidget {
@@ -12,177 +13,77 @@ class ReceiptListScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final repo = SocietyProvider.of(context);
-    final receipts = repo.residentReceipts;
-
+    final state = ResidentFinanceProvider.of(context);
+    final receipts = state.data!.receipts;
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         backgroundColor: AppColors.surface,
-        elevation: 0,
-        title: const Text(
-          'Payment Receipts',
-          style: TextStyle(
-            color: AppColors.navy,
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+        title: const Text('Payment Receipts'),
       ),
-      body: receipts.isEmpty
-          ? const EmptyStateView(
-              icon: Icons.check_circle_outline,
-              title: 'No Confirmed Receipts',
-              message:
-                  'Official receipts are generated once payments are completed or verified by the Treasurer.',
+      body: state.receiptsError != null
+          ? FinanceErrorState(
+              error: state.receiptsError!,
+              onRetry: state.retryReceipts,
             )
-          : ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: receipts.length,
-              itemBuilder: (context, index) {
-                final receipt = receipts[index];
-                return _ReceiptCard(receipt: receipt);
-              },
-            ),
-    );
-  }
-}
-
-class _ReceiptCard extends StatelessWidget {
-  final ReceiptModel receipt;
-
-  const _ReceiptCard({required this.receipt});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          onTap: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => ReceiptDetailsScreen(receipt: receipt),
-              ),
-            );
-          },
-          borderRadius: BorderRadius.circular(14),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: AppColors.successSoft,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Icon(
-                              Icons.receipt_long,
+          : RefreshIndicator(
+              onRefresh: state.refresh,
+              child: receipts.isEmpty
+                  ? ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: const [
+                        SizedBox(height: 120),
+                        EmptyStateView(
+                          icon: Icons.check_circle_outline,
+                          title: 'No Confirmed Receipts',
+                          message:
+                              'Official receipts appear after a payment is completed and verified.',
+                        ),
+                      ],
+                    )
+                  : ListView.builder(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.all(16),
+                      itemCount: receipts.length,
+                      itemBuilder: (context, index) {
+                        final receipt = receipts[index];
+                        final billNumber = state.data!.bills
+                            .where((bill) => bill.id == receipt.billId)
+                            .map((bill) => bill.billNumber)
+                            .firstOrNull;
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          child: ListTile(
+                            leading: const Icon(
+                              Icons.receipt_long_outlined,
                               color: AppColors.success,
-                              size: 18,
+                            ),
+                            title: Text(receipt.receiptNumber),
+                            subtitle: Text(
+                              '${receipt.chargeType.replaceAll('_', ' ')} · ${AppFormatters.formatDate(receipt.issuedAt)}\nBill ${billNumber ?? receipt.billId}',
+                            ),
+                            isThreeLine: true,
+                            trailing: Text(
+                              AppFormatters.formatCurrency(
+                                receipt.amountReceived,
+                              ),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => withResidentFinance(
+                                  context,
+                                  ReceiptDetailsScreen(receipt: receipt),
+                                ),
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  receipt.receiptNumber,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.navy,
-                                  ),
-                                ),
-                                Text(
-                                  receipt.receiptType == 'parking'
-                                      ? 'Parking maintenance'
-                                      : 'Society maintenance',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                                Text(
-                                  AppFormatters.formatDate(receipt.date),
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
+                        );
+                      },
                     ),
-                    const SizedBox(width: 8),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        AppFormatters.formatCurrency(receipt.amount),
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.success,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const Divider(height: 20, color: AppColors.border),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Bill: ${receipt.billNumber}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Paid via ${receipt.paymentMode}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
             ),
-          ),
-        ),
-      ),
     );
   }
 }

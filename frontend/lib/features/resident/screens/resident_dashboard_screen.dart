@@ -2,36 +2,51 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/currency_formatter.dart';
-import '../../../data/models/bill_model.dart';
-import '../../../data/society_provider.dart';
+import '../../auth/data/auth_provider.dart';
+import '../../finance/data/finance_models.dart';
+import '../../finance/screens/finance_widgets.dart';
 import '../../shared/widgets/empty_state.dart';
 import '../../shared/widgets/status_badge.dart';
+import '../data/resident_finance_state.dart';
+import '../data/resident_finance_route.dart';
 import 'bill_details_screen.dart';
 import 'notifications_screen.dart';
 import 'offline_payment_screen.dart';
 import 'payment_method_screen.dart';
 
 class ResidentDashboardScreen extends StatelessWidget {
-  final Function(int) onTabChange;
-
   const ResidentDashboardScreen({super.key, required this.onTabChange});
+
+  final ValueChanged<int> onTabChange;
 
   @override
   Widget build(BuildContext context) {
-    final repo = SocietyProvider.of(context);
-    final flat = repo.currentResidentFlat;
-    final bills = repo.residentBills;
-    final payments = repo.residentPayments;
-    final dues = repo.residentOutstandingDues;
-    final nextDue = repo.residentNextDueDate;
-
-    // Current pending or unpaid bill
-    final unpaidBill = bills.cast<BillModel?>().firstWhere(
-      (b) => b?.status == 'unpaid' || b?.status == 'overdue',
+    final state = ResidentFinanceProvider.of(context);
+    final data = state.data!;
+    final membership = AuthProvider.of(context).selectedMembership!;
+    final user = AuthProvider.of(context).session!.user;
+    final dashboard = data.dashboard;
+    final flat = data.flat;
+    final pendingBillIds = data.payments
+        .where((payment) => payment.status == 'pending_verification')
+        .map((payment) => payment.billId)
+        .toSet();
+    final payableBill = data.bills.cast<FinanceBill?>().firstWhere(
+      (bill) =>
+          (bill?.status == 'unpaid' || bill?.status == 'overdue') &&
+          !pendingBillIds.contains(bill?.id),
       orElse: () => null,
     );
-
-    final recentPayments = payments.take(3).toList();
+    final recentBills = [...dashboard.recentBills];
+    final recentPayments = [...dashboard.recentPayments];
+    final flatDetails = flat == null
+        ? (membership.flatNumber == null ? '' : 'Flat ${membership.flatNumber}')
+        : [
+            'Flat ${flat.flatNumber}',
+            if (flat.flatType != null) flat.flatType!,
+            if (flat.areaSqFt != null)
+              '${flat.areaSqFt!.toStringAsFixed(0)} sq.ft',
+          ].join(' · ');
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -42,348 +57,182 @@ class ResidentDashboardScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              flat?.residentName ?? 'Resident Portal',
+              user.fullName,
               style: const TextStyle(
                 color: AppColors.navy,
                 fontSize: 17,
                 fontWeight: FontWeight.w700,
               ),
             ),
-            Text(
-              'Flat ${flat?.flatNumber ?? "A-402"} · ${flat?.type ?? "2BHK"} (${flat?.carpetAreaSqFt ?? 850} sq.ft)',
-              style: const TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 12,
+            if (flatDetails.isNotEmpty)
+              Text(
+                flatDetails,
+                style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 12,
+                ),
               ),
-            ),
           ],
         ),
         actions: [
           IconButton(
             tooltip: 'Notifications',
-            icon: Stack(
-              children: [
-                const Icon(Icons.notifications_outlined, color: AppColors.navy),
-                if (repo.notifications.any((n) => !n.isRead))
-                  Positioned(
-                    right: 0,
-                    top: 0,
-                    child: Container(
-                      width: 8,
-                      height: 8,
-                      decoration: const BoxDecoration(
-                        color: AppColors.error,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  ),
-              ],
+            icon: const Icon(
+              Icons.notifications_outlined,
+              color: AppColors.navy,
             ),
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const NotificationsScreen()),
-              );
-            },
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    withResidentFinance(context, const NotificationsScreen()),
+              ),
+            ),
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      body: RefreshIndicator(
+        onRefresh: state.refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16),
           children: [
-            // Outstanding Dues Hero Card
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [AppColors.navy, AppColors.navyMuted],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(18),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.navy.withValues(alpha: 0.2),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'TOTAL OUTSTANDING DUES',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.6,
-                          ),
+            _OutstandingCard(
+              amount: dashboard.outstandingAmount,
+              overdueAmount: dashboard.overdueAmount,
+              nextDueDate: dashboard.nextDueDate,
+              onPay: payableBill == null
+                  ? null
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => withResidentFinance(
+                          context,
+                          PaymentMethodScreen(bill: payableBill),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          dues > 0 ? 'Payment Due' : 'All Clear',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    AppFormatters.formatCurrency(dues),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 32,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.5,
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    dues > 0 && nextDue != null
-                        ? 'Next Due Date: ${AppFormatters.formatDate(nextDue)}'
-                        : 'No pending dues at this time.',
-                    style: TextStyle(
-                      color: dues > 0
-                          ? const Color(0xFFFFCC80)
-                          : Colors.white70,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  if (unpaidBill != null)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ElevatedButton(
-                            onPressed: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) =>
-                                      PaymentMethodScreen(bill: unpaidBill),
-                                ),
-                              );
-                            },
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              foregroundColor: AppColors.navy,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                            ),
-                            child: const Text(
-                              'Pay Now',
-                              style: TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        OutlinedButton(
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) =>
-                                    BillDetailsScreen(bill: unpaidBill),
-                              ),
-                            );
-                          },
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: const BorderSide(color: Colors.white38),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                          ),
-                          child: const Text('View Bill'),
-                        ),
-                      ],
-                    ),
-                ],
-              ),
+              onViewBills: () => onTabChange(1),
             ),
-
             const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Current month maintenance',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        AppFormatters.formatCurrency(
-                          unpaidBill?.maintenanceCharges ??
-                              (bills.isEmpty
-                                  ? 0
-                                  : bills.first.maintenanceCharges),
-                        ),
-                        style: const TextStyle(
-                          color: AppColors.navy,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (flat?.hasParking ?? false) ...[
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Parking maintenance · ${flat!.parkingSlot}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          AppFormatters.formatCurrency(
-                            unpaidBill?.parkingCharges ??
-                                (bills.isEmpty
-                                    ? 0
-                                    : bills.first.parkingCharges),
-                          ),
-                          style: const TextStyle(
-                            color: AppColors.navy,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Billing status',
-                          style: TextStyle(
-                            color: AppColors.textSecondary,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      StatusBadge(
-                        status:
-                            unpaidBill?.status ??
-                            (bills.isEmpty ? 'unpaid' : bills.first.status),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+            _SummaryCard(
+              paidAmount: dashboard.collectedAmount,
+              pendingAmount: dashboard.pendingVerificationAmount,
+              pendingCount: dashboard.pendingVerificationCount,
             ),
-
-            const SizedBox(height: 24),
-
-            // Quick Actions Section
+            const SizedBox(height: 20),
             const Text(
               'Quick Actions',
               style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
                 color: AppColors.navy,
+                fontWeight: FontWeight.w700,
+                fontSize: 16,
               ),
             ),
-            const SizedBox(height: 12),
-            Row(
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
               children: [
-                _QuickActionItem(
+                _QuickAction(
                   icon: Icons.receipt_long_outlined,
                   label: 'View Bills',
                   onTap: () => onTabChange(1),
                 ),
-                const SizedBox(width: 10),
-                _QuickActionItem(
+                _QuickAction(
+                  icon: Icons.payments_outlined,
+                  label: 'Payment Options',
+                  onTap: payableBill == null
+                      ? () => onTabChange(1)
+                      : () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => withResidentFinance(
+                              context,
+                              PaymentMethodScreen(bill: payableBill),
+                            ),
+                          ),
+                        ),
+                ),
+                _QuickAction(
+                  icon: Icons.account_balance_outlined,
+                  label: 'Submit Offline',
+                  onTap: payableBill == null
+                      ? () => onTabChange(1)
+                      : () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => withResidentFinance(
+                              context,
+                              OfflinePaymentScreen(bill: payableBill),
+                            ),
+                          ),
+                        ),
+                ),
+                _QuickAction(
                   icon: Icons.history_outlined,
                   label: 'Payment History',
                   onTap: () => onTabChange(2),
                 ),
-                const SizedBox(width: 10),
-                _QuickActionItem(
-                  icon: Icons.download_outlined,
+                _QuickAction(
+                  icon: Icons.verified_outlined,
                   label: 'Receipts',
                   onTap: () => onTabChange(3),
                 ),
-                const SizedBox(width: 10),
-                _QuickActionItem(
-                  icon: Icons.cloud_upload_outlined,
-                  label: 'Submit Offline',
-                  onTap: () {
-                    if (unpaidBill != null) {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              OfflinePaymentScreen(bill: unpaidBill),
-                        ),
-                      );
-                    } else {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'No unpaid bills to submit payment for.',
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                ),
               ],
             ),
-
             const SizedBox(height: 24),
-
-            // Society Announcement Banner
+            _SectionHeader(
+              title: 'Recent Bills',
+              action: 'View All',
+              onTap: () => onTabChange(1),
+            ),
+            const SizedBox(height: 8),
+            if (state.billsError != null)
+              FinanceErrorState(
+                error: state.billsError!,
+                onRetry: state.retryBills,
+              )
+            else if (recentBills.isEmpty)
+              const EmptyStateView(
+                icon: Icons.receipt_long_outlined,
+                title: 'No Bills Found',
+                message: 'Bills for your flat will appear here when issued.',
+              )
+            else
+              for (final bill in recentBills.take(3))
+                _RecentBillTile(
+                  bill: bill,
+                  pending: pendingBillIds.contains(bill.id),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => withResidentFinance(
+                        context,
+                        BillDetailsScreen(bill: bill),
+                      ),
+                    ),
+                  ),
+                ),
+            const SizedBox(height: 20),
+            _SectionHeader(
+              title: 'Recent Payments',
+              action: 'View All',
+              onTap: () => onTabChange(2),
+            ),
+            const SizedBox(height: 8),
+            if (state.paymentsError != null)
+              FinanceErrorState(
+                error: state.paymentsError!,
+                onRetry: state.retryPayments,
+              )
+            else if (recentPayments.isEmpty)
+              const EmptyStateView(
+                icon: Icons.payments_outlined,
+                title: 'No Payments Yet',
+                message: 'Payment submissions for your flat will appear here.',
+              )
+            else
+              for (final payment in recentPayments.take(3))
+                _RecentPaymentTile(payment: payment),
+            const SizedBox(height: 20),
+            _SectionHeader(title: 'My Flat'),
+            const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -391,150 +240,27 @@ class ResidentDashboardScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: AppColors.border),
               ),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppColors.blueSoft,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.campaign_outlined,
+                  Text(
+                    membership.societyName,
+                    style: const TextStyle(
                       color: AppColors.navy,
-                      size: 24,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Upcoming Society Meeting',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.navy,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${AppFormatters.formatDate(DateTime(DateTime.now().year, DateTime.now().month + 1, 15))} at 10:30 AM in Clubhouse.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  if (flatDetails.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(flatDetails),
+                  ],
+                  if (flat?.parkingNumber != null) ...[
+                    const SizedBox(height: 4),
+                    Text('Parking ${flat!.parkingNumber}'),
+                  ],
                 ],
               ),
             ),
-
-            const SizedBox(height: 24),
-
-            // Recent Payments Section
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Recent Payments',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.navy,
-                    ),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => onTabChange(2),
-                  child: const Text('View All'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-
-            if (recentPayments.isEmpty)
-              const EmptyStateView(
-                icon: Icons.payment_outlined,
-                title: 'No Payments Yet',
-                message: 'Payments made towards maintenance will appear here.',
-              )
-            else
-              ...recentPayments.map(
-                (p) => Container(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: p.status == 'completed'
-                              ? AppColors.successSoft
-                              : AppColors.blueSoft,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          p.status == 'completed'
-                              ? Icons.check
-                              : Icons.access_time,
-                          size: 18,
-                          color: p.status == 'completed'
-                              ? AppColors.success
-                              : AppColors.blue,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              p.method,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.navy,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Ref: ${p.referenceNumber} · ${AppFormatters.formatDate(p.date)}',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            AppFormatters.formatCurrency(p.amount),
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.navy,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          StatusBadge(status: p.status),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
           ],
         ),
       ),
@@ -542,57 +268,262 @@ class ResidentDashboardScreen extends StatelessWidget {
   }
 }
 
-class _QuickActionItem extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
+class _OutstandingCard extends StatelessWidget {
+  const _OutstandingCard({
+    required this.amount,
+    required this.overdueAmount,
+    required this.nextDueDate,
+    required this.onPay,
+    required this.onViewBills,
+  });
 
-  const _QuickActionItem({
+  final double amount;
+  final double overdueAmount;
+  final DateTime? nextDueDate;
+  final VoidCallback? onPay;
+  final VoidCallback onViewBills;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(20),
+    decoration: BoxDecoration(
+      gradient: const LinearGradient(
+        colors: [AppColors.navy, AppColors.navyMuted],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ),
+      borderRadius: BorderRadius.circular(18),
+      boxShadow: [
+        BoxShadow(
+          color: AppColors.navy.withValues(alpha: 0.2),
+          blurRadius: 12,
+          offset: const Offset(0, 4),
+        ),
+      ],
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'TOTAL OUTSTANDING DUES',
+          style: TextStyle(
+            color: Colors.white70,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.6,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          AppFormatters.formatCurrency(amount),
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 32,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          overdueAmount > 0
+              ? 'Overdue: ${AppFormatters.formatCurrency(overdueAmount)}'
+              : nextDueDate == null
+              ? 'No upcoming unpaid bill due date.'
+              : 'Next due: ${AppFormatters.formatDate(nextDueDate!)}',
+          style: const TextStyle(color: Color(0xFFFFCC80), fontSize: 13),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            if (onPay != null)
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: onPay,
+                  child: const Text('Report Payment'),
+                ),
+              ),
+            if (onPay != null) const SizedBox(width: 10),
+            OutlinedButton(
+              onPressed: onViewBills,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: const BorderSide(color: Colors.white54),
+              ),
+              child: const Text('View Bills'),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+class _SummaryCard extends StatelessWidget {
+  const _SummaryCard({
+    required this.paidAmount,
+    required this.pendingAmount,
+    required this.pendingCount,
+  });
+
+  final double paidAmount;
+  final double pendingAmount;
+  final int pendingCount;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: AppColors.border),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: _AmountSummary(
+            label: 'Paid',
+            amount: paidAmount,
+            color: AppColors.success,
+          ),
+        ),
+        Container(width: 1, height: 42, color: AppColors.border),
+        Expanded(
+          child: _AmountSummary(
+            label: 'Pending verification ($pendingCount)',
+            amount: pendingAmount,
+            color: AppColors.blue,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _AmountSummary extends StatelessWidget {
+  const _AmountSummary({
+    required this.label,
+    required this.amount,
+    required this.color,
+  });
+
+  final String label;
+  final double amount;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 10),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(color: AppColors.textSecondary)),
+        const SizedBox(height: 4),
+        Text(
+          AppFormatters.formatCurrency(amount),
+          style: TextStyle(color: color, fontWeight: FontWeight.w700),
+        ),
+      ],
+    ),
+  );
+}
+
+class _QuickAction extends StatelessWidget {
+  const _QuickAction({
     required this.icon,
     required this.label,
     required this.onTap,
   });
 
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
   @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppColors.blueSoft,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(icon, color: AppColors.navy, size: 20),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                label,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.navy,
-                ),
-              ),
-            ],
+  Widget build(BuildContext context) => ActionChip(
+    avatar: Icon(icon, size: 18, color: AppColors.blue),
+    label: Text(label),
+    onPressed: onTap,
+  );
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.title, this.action, this.onTap});
+
+  final String title;
+  final String? action;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: Text(
+          title,
+          style: const TextStyle(
+            color: AppColors.navy,
+            fontWeight: FontWeight.w700,
+            fontSize: 16,
           ),
         ),
       ),
-    );
-  }
+      if (action != null) TextButton(onPressed: onTap, child: Text(action!)),
+    ],
+  );
+}
+
+class _RecentBillTile extends StatelessWidget {
+  const _RecentBillTile({
+    required this.bill,
+    required this.pending,
+    required this.onTap,
+  });
+
+  final FinanceBill bill;
+  final bool pending;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: const EdgeInsets.only(bottom: 8),
+    child: ListTile(
+      leading: const Icon(Icons.receipt_long_outlined, color: AppColors.blue),
+      title: Text('${bill.billNumber} · ${bill.billingPeriod}'),
+      subtitle: Text('Due ${AppFormatters.formatDate(bill.dueDate)}'),
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            AppFormatters.formatCurrency(bill.totalAmount),
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          StatusBadge(status: pending ? 'pending_verification' : bill.status),
+        ],
+      ),
+      onTap: onTap,
+    ),
+  );
+}
+
+class _RecentPaymentTile extends StatelessWidget {
+  const _RecentPaymentTile({required this.payment});
+
+  final FinancePayment payment;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: const EdgeInsets.only(bottom: 8),
+    child: ListTile(
+      leading: const Icon(Icons.payments_outlined, color: AppColors.blue),
+      title: Text(AppFormatters.formatCurrency(payment.amount)),
+      subtitle: Text(
+        '${_paymentMethodLabel(payment)} · ${AppFormatters.formatDate(payment.createdAt)}',
+      ),
+      trailing: StatusBadge(status: payment.status),
+    ),
+  );
+}
+
+String _paymentMethodLabel(FinancePayment payment) {
+  final mode = payment.offlineMode?.replaceAll('_', ' ');
+  return mode == null || mode.isEmpty ? payment.paymentMethod : mode;
 }

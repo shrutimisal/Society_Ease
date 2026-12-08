@@ -1,18 +1,21 @@
 /**
- * Safe, non-destructive MongoDB index verification and initialization script.
+ * Read-only MongoDB index verification with an optional guarded initializer.
  *
  * Usage:
- *   node scripts/verifyIndexes.js          # Read-only verification & diff report
- *   node scripts/verifyIndexes.js --init   # Non-destructive createIndexes() + verification
+ *   node scripts/verifyIndexes.js
+ *   node scripts/verifyIndexes.js --init
  *
- * Never drops existing indexes or modifies data, and never runs syncIndexes() automatically.
+ * The initializer never drops indexes. It first audits every model, reports
+ * option conflicts and unique-data preflight failures, and only then creates
+ * exact missing schema indexes. It does not use syncIndexes().
  */
 
 require('dotenv').config();
 
 const mongoose = require('mongoose');
 const connectDB = require('../src/config/database');
-
+const ResidentProfile = require('../src/modules/residentProfiles/residentProfile.model');
+const Invitation = require('../src/modules/invitations/invitation.model');
 const Society = require('../src/modules/societies/society.model');
 const User = require('../src/modules/users/user.model');
 const Flat = require('../src/modules/flats/flat.model');
@@ -21,12 +24,22 @@ const Bill = require('../src/modules/bills/bill.model');
 const Payment = require('../src/modules/payments/payment.model');
 const Receipt = require('../src/modules/receipts/receipt.model');
 const AuditLog = require('../src/modules/audit/auditLog.model');
+const {
+  describeIndex,
+  findDuplicateGroups,
+  sameIndexDefinition,
+  sameIndexKey,
+  sameKeyParallelPartialIndex,
+  optionDifferences,
+} = require('./indexAuditUtils');
 
 const MODELS = [
   Society,
   User,
   Flat,
   Membership,
+  ResidentProfile,
+  Invitation,
   Bill,
   Payment,
   Receipt,
@@ -35,9 +48,154 @@ const MODELS = [
 
 const shouldInit = process.argv.includes('--init');
 
+const schemaIndex = ([key, options = {}]) => ({ key, ...options });
+
+const isUnique = (index) => index.unique === true;
+
+const auditModel = async (Model, { existingCollectionNames }) => {
+  const collectionName = Model.collection.collectionName;
+  const expected = Model.schema.indexes().map(schemaIndex);
+  if (!existingCollectionNames.has(collectionName)) {
+    return {
+      Model,
+      collectionName,
+      collectionMissing: true,
+      liveIndexes: [],
+      expected,
+      missing: expected,
+      optionMismatches: [],
+      extra: [],
+      duplicatePreflight: [],
+    };
+  }
+
+  const liveIndexes = await Model.collection.indexes();
+  const matchedLiveNames = new Set();
+  const missing = [];
+  const optionMismatches = [];
+
+  for (const expectedIndex of expected) {
+    const exact = liveIndexes.find((live) => sameIndexDefinition(expectedIndex, live));
+    if (exact) {
+      matchedLiveNames.add(exact.name);
+      continue;
+    }
+
+    const sameKey = liveIndexes.filter((live) => sameIndexKey(expectedIndex.key, live.key));
+    const incompatible = sameKey.filter(
+      (live) =>
+        live.name === expectedIndex.name ||
+        !sameKeyParallelPartialIndex(expectedIndex, live)
+    );
+
+    if (incompatible.length > 0) {
+      incompatible.forEach((live) => matchedLiveNames.add(live.name));
+      optionMismatches.push({
+        expected: expectedIndex,
+        existing: incompatible.map((live) => ({
+          index: live,
+          differences: optionDifferences(expectedIndex, live),
+        })),
+      });
+    } else {
+      missing.push(expectedIndex);
+    }
+  }
+
+  const extra = liveIndexes.filter(
+    (live) => live.name !== '_id_' && !matchedLiveNames.has(live.name)
+  );
+  const duplicatePreflight = [];
+  for (const index of [...missing, ...optionMismatches.map((item) => item.expected)]) {
+    if (!isUnique(index)) continue;
+    duplicatePreflight.push({
+      index,
+      ...(await findDuplicateGroups(Model.collection, index)),
+    });
+  }
+
+  return {
+    Model,
+    collectionName,
+    collectionMissing: false,
+    liveIndexes,
+    expected,
+    missing,
+    optionMismatches,
+    extra,
+    duplicatePreflight,
+  };
+};
+
+const printReport = (report) => {
+  console.log(`\n[MODEL] ${report.Model.modelName} (${report.collectionName})`);
+  if (report.collectionMissing) {
+    console.log('  Collection: MISSING; no creation attempted by this verifier.');
+    console.log(`  Expected indexes: ${JSON.stringify(report.expected.map(describeIndex))}`);
+    return;
+  }
+
+  console.log(`  Existing live indexes: ${JSON.stringify(report.liveIndexes.map(describeIndex))}`);
+  console.log(`  Expected schema indexes: ${JSON.stringify(report.expected.map(describeIndex))}`);
+  console.log(`  Missing indexes: ${JSON.stringify(report.missing.map(describeIndex))}`);
+  console.log(
+    `  Option mismatches: ${JSON.stringify(
+      report.optionMismatches.map((item) => ({
+        expected: describeIndex(item.expected),
+        existing: item.existing.map(({ index, differences }) => ({
+          index: describeIndex(index),
+          differences,
+        })),
+      }))
+    )}`
+  );
+  console.log(`  Extra live indexes (preserved): ${JSON.stringify(report.extra.map(describeIndex))}`);
+  console.log(
+    `  Unique-index duplicate preflight: ${JSON.stringify(
+      report.duplicatePreflight.map(({ index, duplicateGroups, samples }) => ({
+        index: describeIndex(index),
+        duplicateGroups,
+        sampleCounts: samples.map((sample) => sample.count),
+        status: duplicateGroups === 0 ? 'PASS' : 'BLOCKED',
+      }))
+    )}`
+  );
+};
+
+const collectBlockers = (reports) => {
+  const blockers = [];
+  for (const report of reports) {
+    if (report.collectionMissing) {
+      blockers.push(`${report.Model.modelName}: collection is missing`);
+    }
+    for (const mismatch of report.optionMismatches) {
+      blockers.push(
+        `${report.Model.modelName}: incompatible index options for ${JSON.stringify(mismatch.expected.key)}`
+      );
+    }
+    for (const preflight of report.duplicatePreflight) {
+      if (preflight.duplicateGroups > 0) {
+        blockers.push(
+          `${report.Model.modelName}: duplicate data for ${JSON.stringify(preflight.index.key)}`
+        );
+      }
+    }
+  }
+  return blockers;
+};
+
+const createMissingIndexes = async (reports) => {
+  for (const report of reports) {
+    for (const index of report.missing) {
+      const { key, ...options } = index;
+      console.log(`Creating ${report.Model.modelName} index ${JSON.stringify(describeIndex(index))}`);
+      await report.Model.collection.createIndex(key, options);
+    }
+  }
+};
+
 const run = async () => {
   try {
-    // Connect with autoIndex: false so connecting alone never mutates DB state
     await connectDB({
       exitOnFailure: false,
       autoIndex: false,
@@ -46,80 +204,30 @@ const run = async () => {
 
     const db = mongoose.connection.db;
     const collections = await db.listCollections().toArray();
-    const existingCollectionNames = new Set(collections.map((c) => c.name));
-
-    console.log(
-      `\nMode: ${shouldInit ? 'NON-DESTRUCTIVE INITIALIZE (--init) + VERIFY' : 'READ-ONLY VERIFICATION'}`
-    );
-    console.log(
-      `Existing collections (${collections.length}): ${collections.map((c) => c.name).join(', ') || '(none)'}\n`
-    );
-
-    let missingCount = 0;
+    const existingCollectionNames = new Set(collections.map((collection) => collection.name));
+    const reports = [];
 
     for (const Model of MODELS) {
-      const collectionName = Model.collection.collectionName;
+      reports.push(await auditModel(Model, { existingCollectionNames }));
+    }
+    reports.forEach(printReport);
 
-      if (shouldInit) {
-        await Model.createIndexes();
-      }
-
-      const collectionExists =
-        shouldInit || existingCollectionNames.has(collectionName);
-
-      if (!collectionExists) {
-        const declared = Model.schema.indexes();
-        missingCount += declared.length;
-        console.log(
-          `[MISSING COLLECTION] ${Model.modelName} (${collectionName}) — ${declared.length} declared schema index(es) not yet created.`
-        );
-        continue;
-      }
-
-      const liveIndexes = await Model.collection.indexes();
-      const diff = await Model.diffIndexes();
-
-      missingCount += diff.toCreate.length;
-
-      console.log(`[MODEL] ${Model.modelName} (${collectionName})`);
-      console.log(`  Live indexes (${liveIndexes.length}):`);
-      for (const idx of liveIndexes) {
-        const flags = [
-          idx.unique ? 'unique' : null,
-          idx.partialFilterExpression
-            ? `partial=${JSON.stringify(idx.partialFilterExpression)}`
-            : null,
-        ]
-          .filter(Boolean)
-          .join(', ');
-        console.log(
-          `    - ${idx.name}: ${JSON.stringify(idx.key)}${flags ? ` [${flags}]` : ''}`
-        );
-      }
-
-      if (diff.toCreate.length > 0) {
-        console.log(
-          `  Missing in MongoDB (${diff.toCreate.length}): ${JSON.stringify(diff.toCreate)}`
-        );
-      }
-      if (diff.toDrop.length > 0) {
-        console.log(
-          `  Extra in MongoDB not in schema (${diff.toDrop.length}, preserved): ${JSON.stringify(diff.toDrop)}`
-        );
-      }
-      if (diff.toCreate.length === 0) {
-        console.log('  Status: All schema indexes are present in MongoDB.');
-      }
-      console.log('');
+    const blockers = collectBlockers(reports);
+    if (blockers.length > 0) {
+      console.error(`\nMigration blocked; no indexes were created:\n- ${blockers.join('\n- ')}`);
+      process.exitCode = 2;
+      return;
     }
 
-    if (missingCount > 0 && !shouldInit) {
-      console.log(
-        `Verification finished: ${missingCount} schema index(es) missing in MongoDB. Run with --init to create them non-destructively.`
-      );
+    const missingCount = reports.reduce((total, report) => total + report.missing.length, 0);
+    if (shouldInit) {
+      await createMissingIndexes(reports);
+      console.log(`\nCreated ${missingCount} missing schema index(es). No indexes were dropped.`);
+    } else if (missingCount > 0) {
+      console.log(`\nVerification finished: ${missingCount} schema index(es) are missing.`);
       process.exitCode = 2;
     } else {
-      console.log('Verification finished successfully.');
+      console.log('\nVerification finished successfully.');
     }
   } catch (error) {
     console.error('\nIndex verification aborted:', error.message);
@@ -128,10 +236,17 @@ const run = async () => {
     );
     process.exitCode = 1;
   } finally {
-    if (mongoose.connection.readyState !== 0) {
-      await mongoose.disconnect();
-    }
+    if (mongoose.connection.readyState !== 0) await mongoose.disconnect();
   }
 };
 
-run();
+if (require.main === module) run();
+
+module.exports = {
+  MODELS,
+  auditModel,
+  collectBlockers,
+  createMissingIndexes,
+  run,
+  schemaIndex,
+};

@@ -2,412 +2,310 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/currency_formatter.dart';
-import '../../../data/models/bill_model.dart';
-import '../../../data/models/receipt_model.dart';
-import '../../../data/society_provider.dart';
+import '../../auth/data/auth_provider.dart';
+import '../../finance/data/finance_models.dart';
 import '../../shared/widgets/status_badge.dart';
+import '../data/resident_finance_state.dart';
+import '../data/resident_finance_route.dart';
 import 'offline_payment_screen.dart';
 import 'payment_method_screen.dart';
 import 'receipt_details_screen.dart';
 
-class BillDetailsScreen extends StatelessWidget {
-  final BillModel bill;
-
+class BillDetailsScreen extends StatefulWidget {
   const BillDetailsScreen({super.key, required this.bill});
 
+  final Object bill;
+
+  FinanceBill get financeBill => bill as FinanceBill;
+
   @override
-  Widget build(BuildContext context) {
-    final repo = SocietyProvider.of(context);
-    // Fetch live version of this bill in case status changed
-    final liveBill = repo.bills.firstWhere(
-      (b) => b.id == bill.id,
-      orElse: () => bill,
+  State<BillDetailsScreen> createState() => _BillDetailsScreenState();
+}
+
+class _BillDetailsScreenState extends State<BillDetailsScreen> {
+  late Future<({FinanceBill bill, List<FinancePayment> payments})> _details;
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _started = true;
+      _details = _load();
+    }
+  }
+
+  Future<({FinanceBill bill, List<FinancePayment> payments})> _load() async {
+    final finance = ResidentFinanceProvider.of(context);
+    final result = await Future.wait<Object>([
+      finance.getBill(widget.financeBill.id),
+      finance.listBillPayments(widget.financeBill.id),
+    ]);
+    return (
+      bill: result[0] as FinanceBill,
+      payments: result[1] as List<FinancePayment>,
     );
+  }
 
-    final isPaid = liveBill.status == 'paid';
-    final isPending = liveBill.status == 'pending_verification';
-    final isUnpaid =
-        liveBill.status == 'unpaid' || liveBill.status == 'overdue';
+  Future<void> _refresh() async {
+    final future = _load();
+    setState(() => _details = future);
+    await future;
+  }
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        elevation: 0,
-        title: const Text(
-          'Bill Breakdown',
-          style: TextStyle(
-            color: AppColors.navy,
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-          ),
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: AppColors.background,
+    appBar: AppBar(
+      backgroundColor: AppColors.surface,
+      title: const Text(
+        'Bill Breakdown',
+        style: TextStyle(
+          color: AppColors.navy,
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
         ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Bill Status Header Card
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        liveBill.month,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.navy,
-                        ),
-                      ),
-                      StatusBadge(status: liveBill.status, isLarge: true),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  const Divider(color: AppColors.border),
-                  const SizedBox(height: 12),
-                  _DetailRow(label: 'Bill Number', value: liveBill.billNumber),
-                  const SizedBox(height: 8),
-                  _DetailRow(label: 'Flat Number', value: liveBill.flatNumber),
-                  const SizedBox(height: 8),
-                  _DetailRow(
-                    label: 'Resident Name',
-                    value: liveBill.residentName,
-                  ),
-                  const SizedBox(height: 8),
-                  _DetailRow(
-                    label: 'Billing Cycle',
-                    value: liveBill.billingPeriod,
-                  ),
-                  const SizedBox(height: 8),
-                  _DetailRow(
-                    label: 'Issue Date',
-                    value: AppFormatters.formatDate(liveBill.issueDate),
-                  ),
-                  const SizedBox(height: 8),
-                  _DetailRow(
-                    label: 'Due Date',
-                    value: AppFormatters.formatDate(liveBill.dueDate),
-                    valueColor: liveBill.status == 'overdue'
-                        ? AppColors.error
-                        : AppColors.textPrimary,
-                  ),
-                  if (liveBill.paidDate != null) ...[
-                    const SizedBox(height: 8),
-                    _DetailRow(
-                      label: 'Payment Cleared On',
-                      value: AppFormatters.formatDate(liveBill.paidDate!),
-                      valueColor: AppColors.success,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Itemized Charges Breakdown
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Itemized Charges',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.navy,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  _ChargeRow(
-                    label: 'Society Maintenance Charges',
-                    amount: liveBill.maintenanceCharges,
-                  ),
-                  _ChargeRow(
-                    label: 'Water Charges (Common)',
-                    amount: liveBill.waterCharges,
-                  ),
-                  _ChargeRow(
-                    label: 'Sinking Fund Contribution',
-                    amount: liveBill.sinkingFund,
-                  ),
-                  _ChargeRow(
-                    label: 'Repair & Major Maintenance Fund',
-                    amount: liveBill.repairFund,
-                  ),
-                  if (liveBill.parkingCharges > 0)
-                    _ChargeRow(
-                      label: 'Parking Maintenance',
-                      amount: liveBill.parkingCharges,
-                    )
-                  else
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 6),
-                      child: Text(
-                        'Parking maintenance · Not applicable',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                  if (liveBill.lateFee > 0)
-                    _ChargeRow(
-                      label: 'Late Payment Fee',
-                      amount: liveBill.lateFee,
-                      isLateFee: true,
-                    ),
-                  const Divider(height: 24, color: AppColors.border),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Total Payable Amount',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.navy,
-                        ),
-                      ),
-                      Text(
-                        AppFormatters.formatCurrency(liveBill.totalAmount),
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.navy,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Pending Verification Notice
-            if (isPending) ...[
+    ),
+    body: FutureBuilder<({FinanceBill bill, List<FinancePayment> payments})>(
+      future: _details,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError || !snapshot.hasData) {
+          return _DetailError(
+            message: snapshot.error?.toString() ?? 'Bill details unavailable.',
+            onRetry: _refresh,
+          );
+        }
+        final bill = snapshot.data!.bill;
+        final payments = snapshot.data!.payments;
+        final latestPayment = payments.isEmpty ? null : payments.first;
+        final receiptList = ResidentFinanceProvider.of(
+          context,
+        ).data!.receipts.where((receipt) => receipt.billId == bill.id).toList();
+        final pending = payments.any(
+          (payment) => payment.status == 'pending_verification',
+        );
+        final flatNumber = AuthProvider.of(
+          context,
+        ).selectedMembership?.flatNumber;
+        return RefreshIndicator(
+          onRefresh: _refresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            children: [
               Container(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFE3F2FD),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFF90CAF9)),
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.border),
                 ),
-                child: const Row(
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      Icons.hourglass_top,
-                      color: Color(0xFF1565C0),
-                      size: 22,
-                    ),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Offline Payment Under Review',
-                            style: TextStyle(
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            bill.billingPeriod,
+                            style: const TextStyle(
+                              color: AppColors.navy,
+                              fontSize: 20,
                               fontWeight: FontWeight.w700,
-                              fontSize: 14,
-                              color: Color(0xFF0D47A1),
                             ),
                           ),
-                          SizedBox(height: 4),
-                          Text(
-                            'Your payment submission has been received and is currently being verified by the Society Treasurer against the bank ledger. Confirmed receipt will be available once approved.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1.4,
-                              color: Color(0xFF1565C0),
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                        StatusBadge(
+                          status: pending
+                              ? 'pending_verification'
+                              : latestPayment?.status == 'rejected'
+                              ? 'rejected'
+                              : bill.status,
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: 8),
+                    _InfoRow(label: 'Bill Number', value: bill.billNumber),
+                    _InfoRow(label: 'Billing Cycle', value: bill.billingPeriod),
+                    if (flatNumber != null)
+                      _InfoRow(label: 'Flat', value: flatNumber),
+                    _InfoRow(
+                      label: 'Due Date',
+                      value: AppFormatters.formatDate(bill.dueDate),
+                    ),
+                    if (latestPayment != null) ...[
+                      _InfoRow(
+                        label: 'Latest payment',
+                        value: latestPayment.status.replaceAll('_', ' '),
+                      ),
+                      if (latestPayment.transactionReference != null)
+                        _InfoRow(
+                          label: 'Reference',
+                          value: latestPayment.transactionReference!,
+                        ),
+                    ],
                   ],
                 ),
               ),
               const SizedBox(height: 16),
-            ],
-
-            // Action Buttons
-            if (isUnpaid) ...[
-              ElevatedButton.icon(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => PaymentMethodScreen(bill: liveBill),
-                    ),
-                  );
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.blue,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.border),
                 ),
-                icon: const Icon(Icons.payment, size: 20),
-                label: const Text(
-                  'Proceed to Payment Options',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                ),
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => OfflinePaymentScreen(bill: liveBill),
-                    ),
-                  );
-                },
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.navy,
-                  side: const BorderSide(color: AppColors.border),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                icon: const Icon(Icons.receipt_outlined, size: 18),
-                label: const Text(
-                  'Submit Offline Payment Details directly',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ] else if (isPaid) ...[
-              ElevatedButton.icon(
-                onPressed: () {
-                  final receipt = repo.receipts
-                      .cast<ReceiptModel?>()
-                      .firstWhere(
-                        (r) =>
-                            r?.billId == liveBill.id &&
-                            r?.receiptType == 'maintenance',
-                        orElse: () => null,
-                      );
-                  if (receipt != null) {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => ReceiptDetailsScreen(receipt: receipt),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Charge Breakdown',
+                      style: TextStyle(
+                        color: AppColors.navy,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
                       ),
-                    );
-                  } else {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Receipt not found for this bill.'),
+                    ),
+                    const SizedBox(height: 12),
+                    for (final entry in bill.charges.entries)
+                      _InfoRow(
+                        label: _chargeName(entry.key),
+                        value: AppFormatters.formatCurrency(entry.value),
                       ),
-                    );
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.success,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                icon: const Icon(Icons.receipt, size: 20),
-                label: const Text(
-                  'View & Download Official Receipt',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    const Divider(height: 24),
+                    _InfoRow(
+                      label: 'Bill Total',
+                      value: AppFormatters.formatCurrency(bill.totalAmount),
+                      bold: true,
+                    ),
+                    _InfoRow(
+                      label: 'Outstanding',
+                      value: AppFormatters.formatCurrency(
+                        bill.status == 'paid' ? 0 : bill.totalAmount,
+                      ),
+                      bold: true,
+                    ),
+                  ],
                 ),
               ),
+              if (receiptList.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                for (final receipt in receiptList)
+                  OutlinedButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => withResidentFinance(
+                          context,
+                          ReceiptDetailsScreen(receipt: receipt),
+                        ),
+                      ),
+                    ),
+                    icon: const Icon(Icons.receipt_long_outlined),
+                    label: Text('View receipt ${receipt.receiptNumber}'),
+                  ),
+              ],
+              if (bill.status != 'paid' && !pending) ...[
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => withResidentFinance(
+                        context,
+                        PaymentMethodScreen(bill: bill),
+                      ),
+                    ),
+                  ),
+                  icon: const Icon(Icons.payment_outlined),
+                  label: const Text('Proceed to Payment Options'),
+                ),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => withResidentFinance(
+                        context,
+                        OfflinePaymentScreen(bill: bill),
+                      ),
+                    ),
+                  ),
+                  icon: const Icon(Icons.account_balance_outlined),
+                  label: const Text('Submit Offline Payment Details Directly'),
+                ),
+              ],
             ],
-          ],
-        ),
-      ),
-    );
-  }
+          ),
+        );
+      },
+    ),
+  );
 }
 
-class _DetailRow extends StatelessWidget {
+String _chargeName(String value) => switch (value) {
+  'maintenance' => 'Maintenance',
+  'water' => 'Water',
+  'sinkingFund' => 'Sinking Fund',
+  'repairFund' => 'Repair Fund',
+  'parking' => 'Parking',
+  'other' => 'Other',
+  _ => value,
+};
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({required this.label, required this.value, this.bold = false});
+
   final String label;
   final String value;
-  final Color? valueColor;
-
-  const _DetailRow({required this.label, required this.value, this.valueColor});
+  final bool bold;
 
   @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 5),
+    child: Row(
       children: [
-        Text(
-          label,
-          style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(color: AppColors.textSecondary),
+          ),
         ),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: valueColor ?? AppColors.textPrimary,
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+            ),
           ),
         ),
       ],
-    );
-  }
+    ),
+  );
 }
 
-class _ChargeRow extends StatelessWidget {
-  final String label;
-  final double amount;
-  final bool isLateFee;
+class _DetailError extends StatelessWidget {
+  const _DetailError({required this.message, required this.onRetry});
 
-  const _ChargeRow({
-    required this.label,
-    required this.amount,
-    this.isLateFee = false,
-  });
+  final String message;
+  final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              color: isLateFee ? AppColors.error : AppColors.textPrimary,
-              fontWeight: isLateFee ? FontWeight.w600 : FontWeight.w400,
-            ),
-          ),
-          Text(
-            AppFormatters.formatCurrency(amount),
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: isLateFee ? AppColors.error : AppColors.navy,
-            ),
-          ),
+          Text(message, textAlign: TextAlign.center),
+          const SizedBox(height: 12),
+          OutlinedButton(onPressed: onRetry, child: const Text('Try again')),
         ],
       ),
-    );
-  }
+    ),
+  );
 }

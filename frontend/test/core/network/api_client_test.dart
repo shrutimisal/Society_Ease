@@ -10,21 +10,29 @@ import 'package:http/testing.dart';
 class _MemorySessionStorage implements SessionStorage {
   String? token;
   String? membershipId;
+  String? dashboardSelection;
 
   @override
   Future<void> deleteMembershipId() async => membershipId = null;
+  @override
+  Future<void> deleteDashboardSelection() async => dashboardSelection = null;
 
   @override
   Future<void> deleteToken() async => token = null;
 
   @override
   Future<String?> readMembershipId() async => membershipId;
+  @override
+  Future<String?> readDashboardSelection() async => dashboardSelection;
 
   @override
   Future<String?> readToken() async => token;
 
   @override
   Future<void> writeMembershipId(String value) async => membershipId = value;
+  @override
+  Future<void> writeDashboardSelection(String value) async =>
+      dashboardSelection = value;
 
   @override
   Future<void> writeToken(String value) async => token = value;

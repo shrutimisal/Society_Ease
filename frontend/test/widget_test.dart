@@ -18,18 +18,24 @@ import 'package:http/testing.dart';
 class _MemorySessionStorage implements SessionStorage {
   @override
   Future<void> deleteMembershipId() async {}
+  @override
+  Future<void> deleteDashboardSelection() async {}
 
   @override
   Future<void> deleteToken() async {}
 
   @override
   Future<String?> readMembershipId() async => null;
+  @override
+  Future<String?> readDashboardSelection() async => null;
 
   @override
   Future<String?> readToken() async => null;
 
   @override
   Future<void> writeMembershipId(String membershipId) async {}
+  @override
+  Future<void> writeDashboardSelection(String selection) async {}
 
   @override
   Future<void> writeToken(String token) async {}
@@ -182,10 +188,7 @@ void main() {
     addTearDown(auth.dispose);
     await openLogin(tester, auth);
 
-    await tester.enterText(
-      find.byType(TextFormField).at(0),
-      'A-101-ABC',
-    );
+    await tester.enterText(find.byType(TextFormField).at(0), 'A-101-ABC');
     await tester.enterText(find.byType(TextFormField).at(1), 'secret');
     await tester.tap(find.text('Log in'));
     await tester.pump();
@@ -233,10 +236,7 @@ void main() {
       MaterialApp(theme: AppTheme.light, home: const SocietyJoinScreen()),
     );
     expect(find.text('Join your society'), findsOneWidget);
-    await tester.enterText(
-      find.byType(TextFormField).first,
-      'SE-7K9P-X4QM',
-    );
+    await tester.enterText(find.byType(TextFormField).first, 'SE-7K9P-X4QM');
     await tester.tap(find.text('Continue to registration'));
     await tester.pumpAndSettle();
     expect(find.text('Create your account'), findsOneWidget);

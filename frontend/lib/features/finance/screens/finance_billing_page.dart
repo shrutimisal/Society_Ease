@@ -14,12 +14,14 @@ class FinanceBillingPage extends StatefulWidget {
     required this.membership,
     required this.onChanged,
     required this.canGenerateBills,
+    this.startPayment = false,
   });
 
   final FinanceRepository repository;
   final SocietyMembership membership;
   final VoidCallback onChanged;
   final bool canGenerateBills;
+  final bool startPayment;
 
   @override
   State<FinanceBillingPage> createState() => _FinanceBillingPageState();
@@ -39,6 +41,7 @@ class _FinanceBillingPageState extends State<FinanceBillingPage> {
   Future<_BillsData> _load() async {
     final bills = await widget.repository.listBills(
       widget.membership.societyId,
+      role: widget.membership.role,
       flatId: widget.membership.role == 'resident'
           ? widget.membership.flatId
           : null,
@@ -46,6 +49,7 @@ class _FinanceBillingPageState extends State<FinanceBillingPage> {
     final payments = widget.membership.role == 'resident'
         ? await widget.repository.listPayments(
             widget.membership.societyId,
+            role: widget.membership.role,
             flatId: widget.membership.flatId,
             status: 'pending_verification',
           )
@@ -59,7 +63,9 @@ class _FinanceBillingPageState extends State<FinanceBillingPage> {
 
   Future<void> _refresh() async {
     _additionalBills.clear();
-    setState(() => _future = _load());
+    setState(() {
+      _future = _load();
+    });
     await _future;
   }
 
@@ -69,6 +75,7 @@ class _FinanceBillingPageState extends State<FinanceBillingPage> {
     try {
       final page = await widget.repository.listBills(
         widget.membership.societyId,
+        role: widget.membership.role,
         flatId: widget.membership.role == 'resident'
             ? widget.membership.flatId
             : null,
@@ -113,6 +120,7 @@ class _FinanceBillingPageState extends State<FinanceBillingPage> {
     try {
       final bills = await widget.repository.generateBills(
         widget.membership.societyId,
+        role: widget.membership.role,
         billingMonth: cycle.month,
         billingYear: cycle.year,
       );
@@ -129,7 +137,67 @@ class _FinanceBillingPageState extends State<FinanceBillingPage> {
     }
   }
 
+  Future<void> _selectBillForPayment(
+    FinanceBill bill,
+    Set<String> pendingIds,
+  ) async {
+    if (bill.status == 'paid' || pendingIds.contains(bill.id)) {
+      _showError(
+        bill.status == 'paid'
+            ? 'This bill is already paid.'
+            : 'A payment for this bill is already awaiting verification.',
+      );
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text('Pay ${bill.billingPeriod}?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(bill.billNumber),
+            const SizedBox(height: 8),
+            for (final entry in bill.charges.entries)
+              _ChargeLine(label: _chargeLabel(entry.key), amount: entry.value),
+            const Divider(),
+            _ChargeLine(
+              label: 'Amount due',
+              amount: bill.totalAmount,
+              bold: true,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Due ${_dateLabel(bill.dueDate)} · ${_statusLabel(bill.status)}',
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Payment remains pending until the Treasurer verifies your offline payment.',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) await _submitOfflinePayment(bill);
+  }
+
   Future<void> _submitOfflinePayment(FinanceBill bill) async {
+    if (bill.status == 'paid') {
+      _showError('This bill is already paid.');
+      return;
+    }
     final input = await showDialog<_OfflinePaymentInput>(
       context: context,
       builder: (context) => const _OfflinePaymentDialog(),
@@ -139,6 +207,7 @@ class _FinanceBillingPageState extends State<FinanceBillingPage> {
       await widget.repository.submitOfflinePayment(
         widget.membership.societyId,
         bill.id,
+        role: widget.membership.role,
         offlineMode: input.mode,
         transactionReference: input.reference,
       );
@@ -176,7 +245,9 @@ class _FinanceBillingPageState extends State<FinanceBillingPage> {
             error: snapshot.error!,
             onRetry: () {
               _additionalBills.clear();
-              setState(() => _future = _load());
+              setState(() {
+                _future = _load();
+              });
             },
           );
         }
@@ -185,11 +256,46 @@ class _FinanceBillingPageState extends State<FinanceBillingPage> {
         final pendingIds = data.pendingPayments
             .map((item) => item.billId)
             .toSet();
+        final eligibleBills = shownBills
+            .where(
+              (bill) => bill.status != 'paid' && !pendingIds.contains(bill.id),
+            )
+            .toList(growable: false);
         return RefreshIndicator(
           onRefresh: _refresh,
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
             children: [
+              if (widget.startPayment &&
+                  widget.membership.role == 'resident') ...[
+                Text(
+                  'Choose a bill to pay',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Select an unpaid bill, review its charges, then submit your offline payment details.',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (eligibleBills.isEmpty)
+                  const FinanceEmptyState(
+                    title: 'No bills available for payment',
+                    message:
+                        'All bills are paid or already have a payment awaiting verification.',
+                    icon: Icons.verified_outlined,
+                  )
+                else
+                  for (final bill in eligibleBills)
+                    _PaymentBillChoice(
+                      bill: bill,
+                      onTap: () => _selectBillForPayment(bill, pendingIds),
+                    ),
+                const SizedBox(height: 20),
+                const Divider(),
+              ],
               if (widget.canGenerateBills) ...[
                 FilledButton.icon(
                   onPressed: _generateBills,
@@ -217,7 +323,7 @@ class _FinanceBillingPageState extends State<FinanceBillingPage> {
                     bill: bill,
                     isResident: widget.membership.role == 'resident',
                     paymentPending: pendingIds.contains(bill.id),
-                    onPay: () => _submitOfflinePayment(bill),
+                    onPay: () => _selectBillForPayment(bill, pendingIds),
                   ),
                 if (shownBills.length < data.total)
                   Center(
@@ -256,6 +362,39 @@ class _BillsData {
   final List<FinanceBill> bills;
   final int total;
   final List<FinancePayment> pendingPayments;
+}
+
+class _PaymentBillChoice extends StatelessWidget {
+  const _PaymentBillChoice({required this.bill, required this.onTap});
+
+  final FinanceBill bill;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    key: Key('payment-choice-${bill.id}'),
+    margin: const EdgeInsets.symmetric(vertical: 5),
+    child: ListTile(
+      leading: const CircleAvatar(
+        backgroundColor: AppColors.blueSoft,
+        child: Icon(Icons.receipt_long_outlined, color: AppColors.blue),
+      ),
+      title: Text(bill.billingPeriod),
+      subtitle: Text(
+        '${bill.billNumber}\nDue ${_dateLabel(bill.dueDate)} · ${_statusLabel(bill.status)}',
+      ),
+      isThreeLine: true,
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(financeMoney(bill.totalAmount)),
+          const Icon(Icons.chevron_right_rounded),
+        ],
+      ),
+      onTap: onTap,
+    ),
+  );
 }
 
 class _BillCard extends StatelessWidget {
@@ -321,11 +460,22 @@ class _BillCard extends StatelessWidget {
                 ).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
               ),
             ),
-          _ChargeLine(
-            label: 'Total payable',
-            amount: bill.totalAmount,
-            bold: true,
-          ),
+          if (isResident) ...[
+            _ChargeLine(
+              label: 'Bill total',
+              amount: bill.totalAmount,
+              bold: true,
+            ),
+            _ChargeLine(
+              label: 'Outstanding amount',
+              amount: bill.status == 'paid' ? 0 : bill.totalAmount,
+            ),
+          ] else
+            _ChargeLine(
+              label: 'Total payable',
+              amount: bill.totalAmount,
+              bold: true,
+            ),
           const SizedBox(height: 6),
           Align(
             alignment: Alignment.centerLeft,
@@ -576,6 +726,14 @@ String _chargeLabel(String key) => switch (key) {
   'parking' => 'Parking maintenance',
   'other' => 'Other charges',
   _ => key,
+};
+
+String _statusLabel(String status) => switch (status) {
+  'unpaid' => 'Unpaid',
+  'overdue' => 'Overdue',
+  'paid' => 'Paid',
+  'pending_verification' => 'Pending verification',
+  _ => status,
 };
 
 String _monthName(int month) {

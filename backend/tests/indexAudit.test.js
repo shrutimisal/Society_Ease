@@ -1,0 +1,198 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+
+const {
+  buildDuplicatePipeline,
+  optionDifferences,
+  sameIndexDefinition,
+  sameKeyParallelPartialIndex,
+} = require('../scripts/indexAuditUtils');
+const {
+  EXPECTED,
+  FINAL_EMAIL_INDEX_NAME,
+  PRESERVED_INDEXES,
+  assertExactLegacyEmailIndex,
+  executeOperation,
+  inspectOperation,
+  validatePreservedIndexes,
+  completedPaymentProtection,
+} = require('../scripts/reconcileSocietyEaseIndexes');
+
+const legacyEmailIndex = () => ({
+  key: { email: 1 },
+  name: 'email_1',
+  unique: true,
+  sparse: false,
+});
+
+const finalEmailIndex = () => ({
+  key: { email: 1 },
+  name: FINAL_EMAIL_INDEX_NAME,
+  unique: true,
+  sparse: true,
+});
+
+const fakeCollection = (initialIndexes, { createIndex } = {}) => {
+  let indexes = initialIndexes.map((index) => ({ ...index }));
+  return {
+    collectionName: 'fake',
+    async indexes() {
+      return indexes.map((index) => ({ ...index }));
+    },
+    async createIndex(key, options) {
+      if (createIndex) return createIndex({ key, options, indexes });
+      indexes.push({ key: { ...key }, ...options });
+      return options.name;
+    },
+    async dropIndex(name) {
+      indexes = indexes.filter((index) => index.name !== name);
+    },
+  };
+};
+
+test('index audit distinguishes User email sparse option mismatch', () => {
+  const expected = EXPECTED.userEmail.index;
+  const live = { key: { email: 1 }, name: 'email_1', unique: true, sparse: false };
+
+  assert.equal(sameIndexDefinition(expected, live), false);
+  assert.deepEqual(optionDifferences(expected, live), [
+    { option: 'sparse', expected: true, actual: false },
+  ]);
+});
+
+test('different partial filters on the same key are treated as parallel indexes', () => {
+  assert.equal(
+    sameKeyParallelPartialIndex(EXPECTED.activeOnlineBill.index, {
+      key: { bill: 1 },
+      name: 'bill_1',
+      unique: true,
+      partialFilterExpression: { status: 'completed' },
+    }),
+    true
+  );
+  assert.equal(
+    sameIndexDefinition(EXPECTED.activeOnlineBill.index, completedPaymentProtection),
+    false
+  );
+});
+
+test('unique duplicate preflight honors partial filters and sparse fields', () => {
+  const pipeline = buildDuplicatePipeline(EXPECTED.membershipFlat.index);
+  assert.deepEqual(pipeline.count[0], {
+    $match: { flat: { $type: 'objectId' } },
+  });
+  assert.deepEqual(pipeline.count[1].$group._id, {
+    society: '$society',
+    flat: '$flat',
+  });
+
+  const emailPipeline = buildDuplicatePipeline(EXPECTED.userEmail.index);
+  assert.deepEqual(emailPipeline.count[0], {
+    $match: { email: { $exists: true } },
+  });
+});
+
+test('legacy email validation requires exact name and rejects unexpected options', () => {
+  assert.doesNotThrow(() => assertExactLegacyEmailIndex([legacyEmailIndex()]));
+  assert.throws(
+    () => assertExactLegacyEmailIndex([{ ...legacyEmailIndex(), name: 'email_old' }]),
+    /email_1/
+  );
+  assert.throws(
+    () => assertExactLegacyEmailIndex([{ ...legacyEmailIndex(), hidden: true }]),
+    /unexpected options/
+  );
+});
+
+test('staged email index is created and verified before legacy deletion', async () => {
+  const collection = fakeCollection([legacyEmailIndex()]);
+  const operation = {
+    ...EXPECTED.userEmail,
+    collection,
+    action: 'stage-email',
+  };
+
+  await executeOperation(operation);
+  assert.deepEqual(await collection.indexes(), [finalEmailIndex()]);
+});
+
+test('email staging failure leaves the legacy index untouched', async () => {
+  let dropped = false;
+  const collection = fakeCollection([legacyEmailIndex()], {
+    createIndex: async () => {
+      throw new Error('simulated create failure');
+    },
+  });
+  collection.dropIndex = async () => {
+    dropped = true;
+  };
+
+  await assert.rejects(
+    () =>
+      executeOperation({
+        ...EXPECTED.userEmail,
+        collection,
+        action: 'stage-email',
+      }),
+    /simulated create failure/
+  );
+  assert.equal(dropped, false);
+  assert.deepEqual(await collection.indexes(), [legacyEmailIndex()]);
+});
+
+test('rerun handles staged final index with legacy index still present', async () => {
+  const collection = fakeCollection([legacyEmailIndex(), finalEmailIndex()]);
+  const planned = await inspectOperation({ ...EXPECTED.userEmail, collection });
+  assert.equal(planned.action, 'drop-legacy');
+  await executeOperation(planned);
+  assert.deepEqual(await collection.indexes(), [finalEmailIndex()]);
+});
+
+test('rerun after legacy deletion skips the correct final index', async () => {
+  const collection = fakeCollection([finalEmailIndex()]);
+  const planned = await inspectOperation({ ...EXPECTED.userEmail, collection });
+  assert.equal(planned.action, 'skip');
+  await executeOperation(planned);
+  assert.deepEqual(await collection.indexes(), [finalEmailIndex()]);
+});
+
+test('post-create verification failure stops the operation', async () => {
+  const collection = fakeCollection([], {
+    createIndex: async ({ key, options, indexes }) => {
+      indexes.push({ key, ...options, sparse: false });
+      return options.name;
+    },
+  });
+  await assert.rejects(
+    () =>
+      executeOperation({
+        ...EXPECTED.userUsername,
+        collection,
+        action: 'create',
+      }),
+    /changed options/
+  );
+});
+
+test('preserved-index validation blocks missing indexes before mutation', () => {
+  const inventory = PRESERVED_INDEXES.map(({ index }) => ({ ...index }));
+  assert.doesNotThrow(() => validatePreservedIndexes(inventory, PRESERVED_INDEXES));
+  assert.throws(
+    () => validatePreservedIndexes(inventory.slice(1), PRESERVED_INDEXES),
+    /missing or has changed options/
+  );
+});
+
+test('the five-index migration excludes Invitation indexes', () => {
+  assert.deepEqual(Object.keys(EXPECTED), [
+    'userEmail',
+    'userUsername',
+    'membershipFlat',
+    'gatewayPaymentId',
+    'activeOnlineBill',
+  ]);
+  assert.equal(
+    PRESERVED_INDEXES.some(({ label }) => label.toLowerCase().includes('invitation')),
+    false
+  );
+});

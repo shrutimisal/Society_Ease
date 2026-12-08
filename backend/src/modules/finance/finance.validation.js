@@ -201,6 +201,33 @@ const validateVerificationInput = (body) => {
   };
 };
 
+const validateRazorpayVerificationInput = (body) => {
+  ensurePlainObject(body, 'Razorpay payment verification request');
+  rejectUnknownFields(body, [
+    'razorpay_order_id',
+    'razorpay_payment_id',
+    'razorpay_signature',
+  ]);
+  for (const field of [
+    'razorpay_order_id',
+    'razorpay_payment_id',
+    'razorpay_signature',
+  ]) {
+    if (
+      typeof body[field] !== 'string' ||
+      body[field].trim().length < 8 ||
+      body[field].trim().length > 256
+    ) {
+      throw new AppError(`${field} is invalid`, 400);
+    }
+  }
+  return {
+    orderId: body.razorpay_order_id.trim(),
+    paymentId: body.razorpay_payment_id.trim(),
+    signature: body.razorpay_signature.trim(),
+  };
+};
+
 const validateListQuery = (
   query,
   { statuses = [], chargeType = false, billId = false } = {}
@@ -213,6 +240,7 @@ const validateListQuery = (
     'limit',
     'society',
     'societyId',
+    'role',
   ];
   if (chargeType) allowed.push('chargeType');
   if (billId) allowed.push('billId');
@@ -275,6 +303,7 @@ module.exports = {
   validateBillGenerationInput,
   validateOfflinePaymentInput,
   validateVerificationInput,
+  validateRazorpayVerificationInput,
   validateListQuery,
   validateObjectId,
 };

@@ -44,7 +44,8 @@ available in release builds.
 
 Offline payment submissions are verified by the Treasurer; the backend derives
 the amount from the bill and marks it paid only after approval. Online payment
-completion and Razorpay integration are not implemented. Password reset is
+completion and Razorpay Test Mode integration are implemented through the
+backend-created order and server-side verification. Password reset is
 unavailable because the backend has no secure reset endpoint. PDF receipt export
 is also not included; receipts are viewable as digital details in the app.
 

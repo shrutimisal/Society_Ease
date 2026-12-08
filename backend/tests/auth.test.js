@@ -1528,7 +1528,7 @@ const code = society.activationCode;
       session: async () => payment,
     }));
     const response = await api(
-      `/api/v1/societies/${society._id}/payments/${paymentId}/verification`,
+      `/api/v1/societies/${society._id}/payments/${paymentId}/verification?role=treasurer`,
       {
         method: 'PATCH',
         token: login.body.data.accessToken,
