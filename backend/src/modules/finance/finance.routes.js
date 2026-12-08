@@ -1,8 +1,16 @@
 const express = require('express');
-const { requireRole } = require('../../middleware/societyAuth.middleware');
+const {
+  requireRole,
+  resolveDashboardRole,
+  resolveSelectedRole,
+} = require('../../middleware/societyAuth.middleware');
 const controller = require('./finance.controller');
 
 const router = express.Router();
+
+// Resolve client-selected views once, then use the authenticated membership's
+// validated role for all finance reads and role-protected writes.
+router.use(resolveSelectedRole);
 
 router.get('/flats', controller.listFlats);
 router.get('/flats/:flatId', controller.getFlat);
@@ -27,6 +35,11 @@ router.post(
 router.get('/bills', controller.listBills);
 router.get('/bills/:billId', controller.getBill);
 router.post('/bills/:billId/payments/offline', controller.submitOfflinePayment);
+router.post(
+  '/bills/:billId/payments/razorpay/order',
+  requireRole('resident'),
+  controller.createRazorpayOrder
+);
 
 router.get('/payments', controller.listPayments);
 router.patch(
@@ -34,9 +47,14 @@ router.patch(
   requireRole('treasurer'),
   controller.verifyPayment
 );
+router.post(
+  '/payments/razorpay/verify',
+  requireRole('resident'),
+  controller.verifyRazorpayPayment
+);
 
 router.get('/receipts', controller.listReceipts);
 router.get('/receipts/:receiptId', controller.getReceipt);
-router.get('/dashboard', controller.getDashboard);
+router.get('/dashboard', resolveDashboardRole, controller.getDashboard);
 
 module.exports = router;

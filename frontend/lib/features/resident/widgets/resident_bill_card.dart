@@ -2,24 +2,28 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/currency_formatter.dart';
-import '../../../data/models/bill_model.dart';
+import '../../finance/data/finance_models.dart';
 import '../../shared/widgets/status_badge.dart';
 
 class ResidentBillCard extends StatelessWidget {
-  final BillModel bill;
+  final FinanceBill bill;
+  final bool pendingPayment;
   final VoidCallback onTap;
   final VoidCallback? onPayNow;
 
   const ResidentBillCard({
     super.key,
     required this.bill,
+    this.pendingPayment = false,
     required this.onTap,
     this.onPayNow,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isUnpaid = bill.status == 'unpaid' || bill.status == 'overdue';
+    final isUnpaid =
+        (bill.status == 'unpaid' || bill.status == 'overdue') &&
+        !pendingPayment;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -50,14 +54,18 @@ class ResidentBillCard extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      bill.month,
+                      bill.billingPeriod,
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                         color: AppColors.navy,
                       ),
                     ),
-                    StatusBadge(status: bill.status),
+                    StatusBadge(
+                      status: pendingPayment
+                          ? 'pending_verification'
+                          : bill.status,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -78,7 +86,7 @@ class ResidentBillCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            isUnpaid ? 'Due Date' : 'Paid Date',
+                            isUnpaid ? 'Due Date' : 'Status',
                             style: const TextStyle(
                               fontSize: 11,
                               color: AppColors.textSecondary,
@@ -88,9 +96,9 @@ class ResidentBillCard extends StatelessWidget {
                           Text(
                             isUnpaid
                                 ? AppFormatters.formatDate(bill.dueDate)
-                                : (bill.paidDate != null
-                                      ? AppFormatters.formatDate(bill.paidDate!)
-                                      : 'Completed'),
+                                : pendingPayment
+                                ? 'Awaiting verification'
+                                : bill.status,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(

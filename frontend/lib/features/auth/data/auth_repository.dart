@@ -100,9 +100,16 @@ class AuthRepository {
   Future<String?> readSelectedMembershipId() =>
       _sessionStorage.readMembershipId();
 
+  Future<String?> readDashboardSelection() =>
+      _sessionStorage.readDashboardSelection();
+
+  Future<void> selectDashboard(String membershipId, String role) =>
+      _sessionStorage.writeDashboardSelection('$membershipId:$role');
+
   Future<void> clearSession() async {
     await _sessionStorage.deleteToken();
     await _sessionStorage.deleteMembershipId();
+    await _sessionStorage.deleteDashboardSelection();
   }
 
   Future<void> logout() async {

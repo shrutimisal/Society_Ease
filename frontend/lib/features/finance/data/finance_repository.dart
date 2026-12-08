@@ -8,24 +8,44 @@ class FinanceRepository {
 
   final ApiClient _apiClient;
 
-  Future<FinanceDashboard> getDashboard(String societyId) async {
-    final response = await _apiClient.get(ApiEndpoints.dashboard(societyId));
+  Future<FinanceDashboard> getDashboard(
+    String societyId, {
+    required String role,
+  }) async {
+    final response = await _apiClient.get(
+      ApiEndpoints.dashboard(societyId),
+      queryParameters: {'role': role},
+    );
     return FinanceDashboard.fromJson(_object(_data(response)['dashboard']));
   }
 
-  Future<List<FinanceFlat>> listFlats(String societyId) async {
-    final response = await _apiClient.get(ApiEndpoints.flats(societyId));
+  Future<List<FinanceFlat>> listFlats(
+    String societyId, {
+    required String role,
+  }) async {
+    final response = await _apiClient.get(
+      ApiEndpoints.flats(societyId),
+      queryParameters: {'role': role},
+    );
     return _list(_data(response)['flats'], FinanceFlat.fromJson);
   }
 
-  Future<FinanceFlat> getFlat(String societyId, String flatId) async {
-    final response = await _apiClient.get(ApiEndpoints.flat(societyId, flatId));
+  Future<FinanceFlat> getFlat(
+    String societyId,
+    String flatId, {
+    required String role,
+  }) async {
+    final response = await _apiClient.get(
+      ApiEndpoints.flat(societyId, flatId),
+      queryParameters: {'role': role},
+    );
     return FinanceFlat.fromJson(_object(_data(response)['flat']));
   }
 
   Future<FinanceFlat> updateFlatChargeOverrides(
     String societyId,
     String flatId, {
+    required String role,
     double? maintenanceRateOverride,
     double? parkingChargeOverride,
     bool clearMaintenanceOverride = false,
@@ -43,13 +63,18 @@ class FinanceRepository {
               ? null
               : parkingChargeOverride,
       },
+      queryParameters: {'role': role},
     );
     return FinanceFlat.fromJson(_object(_data(response)['flat']));
   }
 
-  Future<MaintenanceConfig> getMaintenanceConfig(String societyId) async {
+  Future<MaintenanceConfig> getMaintenanceConfig(
+    String societyId, {
+    required String role,
+  }) async {
     final response = await _apiClient.get(
       ApiEndpoints.maintenanceConfig(societyId),
+      queryParameters: {'role': role},
     );
     return MaintenanceConfig.fromJson(
       _object(_data(response)['maintenanceConfig']),
@@ -58,11 +83,13 @@ class FinanceRepository {
 
   Future<MaintenanceConfig> updateMaintenanceConfig(
     String societyId,
-    Map<String, Object> updates,
-  ) async {
+    Map<String, Object> updates, {
+    required String role,
+  }) async {
     final response = await _apiClient.patch(
       ApiEndpoints.maintenanceConfig(societyId),
       body: updates,
+      queryParameters: {'role': role},
     );
     return MaintenanceConfig.fromJson(
       _object(_data(response)['maintenanceConfig']),
@@ -71,18 +98,21 @@ class FinanceRepository {
 
   Future<List<FinanceBill>> generateBills(
     String societyId, {
+    required String role,
     required int billingMonth,
     required int billingYear,
   }) async {
     final response = await _apiClient.post(
       '${ApiEndpoints.bills(societyId)}/generate',
       body: {'billingMonth': billingMonth, 'billingYear': billingYear},
+      queryParameters: {'role': role},
     );
     return _list(_data(response)['bills'], FinanceBill.fromJson);
   }
 
   Future<FinancePage<FinanceBill>> listBills(
     String societyId, {
+    required String role,
     String? flatId,
     String? status,
     int page = 1,
@@ -95,6 +125,7 @@ class FinanceRepository {
         'status': ?status,
         'page': '$page',
         'limit': '$limit',
+        'role': role,
       },
     );
     final data = _data(response);
@@ -104,13 +135,21 @@ class FinanceRepository {
     );
   }
 
-  Future<FinanceBill> getBill(String societyId, String billId) async {
-    final response = await _apiClient.get(ApiEndpoints.bill(societyId, billId));
+  Future<FinanceBill> getBill(
+    String societyId,
+    String billId, {
+    required String role,
+  }) async {
+    final response = await _apiClient.get(
+      ApiEndpoints.bill(societyId, billId),
+      queryParameters: {'role': role},
+    );
     return FinanceBill.fromJson(_object(_data(response)['bill']));
   }
 
   Future<FinancePage<FinancePayment>> listPayments(
     String societyId, {
+    required String role,
     String? flatId,
     String? billId,
     String? status,
@@ -125,6 +164,7 @@ class FinanceRepository {
         'status': ?status,
         'page': '$page',
         'limit': '$limit',
+        'role': role,
       },
     );
     final data = _data(response);
@@ -137,6 +177,7 @@ class FinanceRepository {
   Future<FinancePayment> submitOfflinePayment(
     String societyId,
     String billId, {
+    required String role,
     required String offlineMode,
     String? transactionReference,
   }) async {
@@ -148,14 +189,52 @@ class FinanceRepository {
             transactionReference.trim().isNotEmpty)
           'transactionReference': transactionReference.trim(),
       },
+      queryParameters: {'role': role},
     );
     return FinancePayment.fromJson(_object(_data(response)['payment']));
+  }
+
+  Future<RazorpayOrder> createRazorpayOrder(
+    String societyId,
+    String billId, {
+    required String role,
+  }) async {
+    final response = await _apiClient.post(
+      ApiEndpoints.razorpayOrder(societyId, billId),
+      queryParameters: {'role': role},
+    );
+    return RazorpayOrder.fromJson(_object(_data(response)['order']));
+  }
+
+  Future<({FinancePayment payment, List<FinanceReceipt> receipts})>
+  verifyRazorpayPayment(
+    String societyId, {
+    required String role,
+    required String orderId,
+    required String paymentId,
+    required String signature,
+  }) async {
+    final response = await _apiClient.post(
+      ApiEndpoints.razorpayVerify(societyId),
+      body: {
+        'razorpay_order_id': orderId,
+        'razorpay_payment_id': paymentId,
+        'razorpay_signature': signature,
+      },
+      queryParameters: {'role': role},
+    );
+    final data = _data(response);
+    return (
+      payment: FinancePayment.fromJson(_object(data['payment'])),
+      receipts: _list(data['receipts'], FinanceReceipt.fromJson),
+    );
   }
 
   Future<({FinancePayment payment, List<FinanceReceipt> receipts})>
   verifyPayment(
     String societyId,
     String paymentId, {
+    required String role,
     required bool approve,
     String? rejectionReason,
   }) async {
@@ -165,6 +244,7 @@ class FinanceRepository {
         'decision': approve ? 'approve' : 'reject',
         if (!approve) 'rejectionReason': rejectionReason?.trim(),
       },
+      queryParameters: {'role': role},
     );
     final data = _data(response);
     return (
@@ -175,6 +255,7 @@ class FinanceRepository {
 
   Future<FinancePage<FinanceReceipt>> listReceipts(
     String societyId, {
+    required String role,
     String? flatId,
     String? chargeType,
     int page = 1,
@@ -187,6 +268,7 @@ class FinanceRepository {
         'chargeType': ?chargeType,
         'page': '$page',
         'limit': '$limit',
+        'role': role,
       },
     );
     final data = _data(response);
@@ -196,9 +278,14 @@ class FinanceRepository {
     );
   }
 
-  Future<FinanceReceipt> getReceipt(String societyId, String receiptId) async {
+  Future<FinanceReceipt> getReceipt(
+    String societyId,
+    String receiptId, {
+    required String role,
+  }) async {
     final response = await _apiClient.get(
       ApiEndpoints.receipt(societyId, receiptId),
+      queryParameters: {'role': role},
     );
     return FinanceReceipt.fromJson(_object(_data(response)['receipt']));
   }

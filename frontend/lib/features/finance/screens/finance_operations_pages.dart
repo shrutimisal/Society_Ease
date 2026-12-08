@@ -13,12 +13,14 @@ class FlatDirectoryPage extends StatefulWidget {
     super.key,
     required this.repository,
     required this.societyId,
+    required this.role,
     required this.canEditRates,
     required this.onChanged,
   });
 
   final FinanceRepository repository;
   final String societyId;
+  final String role;
   final bool canEditRates;
   final VoidCallback onChanged;
 
@@ -36,9 +38,13 @@ class _FlatDirectoryPageState extends State<FlatDirectoryPage> {
   }
 
   Future<_FlatDirectoryData> _load() async {
-    final flats = await widget.repository.listFlats(widget.societyId);
+    final flats = await widget.repository.listFlats(
+      widget.societyId,
+      role: widget.role,
+    );
     final config = await widget.repository.getMaintenanceConfig(
       widget.societyId,
+      role: widget.role,
     );
     return _FlatDirectoryData(flats: flats, config: config);
   }
@@ -53,6 +59,7 @@ class _FlatDirectoryPageState extends State<FlatDirectoryPage> {
       await widget.repository.updateFlatChargeOverrides(
         widget.societyId,
         flat.id,
+        role: widget.role,
         maintenanceRateOverride: overrides.maintenance,
         parkingChargeOverride: overrides.parking,
         clearMaintenanceOverride: overrides.maintenance == null,
@@ -352,16 +359,18 @@ class MaintenanceConfigurationPage extends StatelessWidget {
     super.key,
     required this.repository,
     required this.societyId,
+    required this.role,
     required this.onChanged,
   });
 
   final FinanceRepository repository;
   final String societyId;
+  final String role;
   final VoidCallback onChanged;
 
   @override
   Widget build(BuildContext context) => FutureBuilder<MaintenanceConfig>(
-    future: repository.getMaintenanceConfig(societyId),
+    future: repository.getMaintenanceConfig(societyId, role: role),
     builder: (context, snapshot) {
       if (snapshot.connectionState == ConnectionState.waiting) {
         return const FinanceLoadingState(label: 'Loading rate configuration…');
@@ -373,6 +382,7 @@ class MaintenanceConfigurationPage extends StatelessWidget {
         key: ValueKey(snapshot.data),
         repository: repository,
         societyId: societyId,
+        role: role,
         config: snapshot.data!,
         onChanged: onChanged,
       );
@@ -385,12 +395,14 @@ class _MaintenanceConfigurationForm extends StatefulWidget {
     super.key,
     required this.repository,
     required this.societyId,
+    required this.role,
     required this.config,
     required this.onChanged,
   });
 
   final FinanceRepository repository;
   final String societyId;
+  final String role;
   final MaintenanceConfig config;
   final VoidCallback onChanged;
 
@@ -453,6 +465,7 @@ class _MaintenanceConfigurationFormState
       await widget.repository.updateMaintenanceConfig(
         widget.societyId,
         updates,
+        role: widget.role,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(

@@ -109,6 +109,36 @@ const paymentSchema = new mongoose.Schema(
       trim: true,
       default: null,
     },
+    gatewayCurrency: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    gatewayAmount: {
+      type: Number,
+      min: [1, 'Gateway amount must be positive when present'],
+      default: null,
+    },
+    gatewayStatus: {
+      type: String,
+      enum: [
+        'created',
+        'attempted',
+        'authorized',
+        'captured',
+        'paid',
+        'failed',
+        'uncertain',
+      ],
+      default: null,
+    },
+    gatewayOrderState: {
+      type: String,
+      enum: ['not_started', 'creating', 'created', 'uncertain', 'failed'],
+      default: function () {
+        return this.paymentMethod === 'online' ? 'not_started' : null;
+      },
+    },
     status: {
       type: String,
       required: [true, 'Payment status is required'],
@@ -172,6 +202,30 @@ paymentSchema.index(
   }
 );
 
+// A gateway payment can only settle one local payment.
+paymentSchema.index(
+  { gatewayPaymentId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { gatewayPaymentId: { $type: 'string' } },
+    name: 'payment_gateway_payment_unique',
+  }
+);
+
+// One active online attempt may reserve a bill. This is the database-backed
+// guard that makes repeated or concurrent Pay Now requests converge.
+paymentSchema.index(
+  { bill: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      paymentMethod: 'online',
+      status: 'initiated',
+    },
+    name: 'online_initiated_bill_unique',
+  }
+);
+
 // Index for society payment queries ordered by recency
 paymentSchema.index({ society: 1, createdAt: -1 });
 
@@ -201,6 +255,12 @@ paymentSchema.pre('validate', function () {
     this.gatewayPaymentId.trim() === ''
   ) {
     this.gatewayPaymentId = null;
+  }
+  if (
+    typeof this.gatewayCurrency === 'string' &&
+    this.gatewayCurrency.trim() === ''
+  ) {
+    this.gatewayCurrency = null;
   }
 
   // Enforce strict initial statuses on creation
@@ -271,6 +331,18 @@ paymentSchema.pre('validate', function () {
         );
       }
     }
+
+    if (this.gatewayAmount !== null && this.gatewayAmount !== undefined) {
+      if (!Number.isInteger(this.gatewayAmount) || this.gatewayAmount <= 0) {
+        this.invalidate(
+          'gatewayAmount',
+          'Gateway amount must be a positive integer in paise'
+        );
+      }
+    }
+    if (this.gatewayCurrency && this.gatewayCurrency !== 'INR') {
+      this.invalidate('gatewayCurrency', 'Online payments must use INR');
+    }
   }
 
   if (this.paymentMethod === 'offline') {
@@ -312,6 +384,20 @@ paymentSchema.pre('validate', function () {
   }
 });
 
+// Gateway identifiers are write-once from the application service. The
+// service sets the explicit local flag while attaching an order or payment
+// returned by Razorpay; arbitrary document/query mutation is rejected.
+paymentSchema.pre('save', function () {
+  if (
+    !this.isNew &&
+    (this.isModified('gatewayOrderId') ||
+      this.isModified('gatewayPaymentId')) &&
+    !(this.$locals && this.$locals.allowGatewayUpdate === true)
+  ) {
+    throw new Error('Gateway identifiers may only be updated by the payment service');
+  }
+});
+
 // Protect immutable fields across save() and query update operations
 protectImmutableFields(paymentSchema, IMMUTABLE_PAYMENT_FIELDS, 'Payment');
 
@@ -334,6 +420,16 @@ for (const hook of ['findOneAndUpdate', 'updateOne', 'updateMany']) {
 
     if (!touchesSensitiveWorkflow) {
       return;
+    }
+
+    if (
+      paths.some((path) =>
+        ['gatewayOrderId', 'gatewayPaymentId'].some(
+          (field) => path === field || path.startsWith(`${field}.`)
+        )
+      )
+    ) {
+      throw new Error('Gateway identifiers must be updated through the payment service');
     }
 
     if (hook === 'updateMany') {

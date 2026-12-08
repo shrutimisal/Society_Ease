@@ -11,131 +11,272 @@ import 'package:frontend/features/auth/data/auth_repository.dart';
 import 'package:frontend/features/auth/screens/auth_router.dart';
 import 'package:frontend/features/finance/data/finance_provider.dart';
 import 'package:frontend/features/finance/data/finance_repository.dart';
+import 'package:frontend/features/resident/screens/resident_shell.dart';
+import 'package:frontend/features/secretary/screens/secretary_shell.dart';
+import 'package:frontend/features/treasurer/screens/treasurer_shell.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 class _MemorySessionStorage implements SessionStorage {
-  String? token;
-  String? membershipId;
+  String? token = 'session-token';
+  String? membershipId = 'membership-1';
+  String? dashboardSelection;
 
+  @override
+  Future<void> deleteDashboardSelection() async => dashboardSelection = null;
   @override
   Future<void> deleteMembershipId() async => membershipId = null;
-
   @override
   Future<void> deleteToken() async => token = null;
-
+  @override
+  Future<String?> readDashboardSelection() async => dashboardSelection;
   @override
   Future<String?> readMembershipId() async => membershipId;
-
   @override
   Future<String?> readToken() async => token;
-
+  @override
+  Future<void> writeDashboardSelection(String selection) async =>
+      dashboardSelection = selection;
   @override
   Future<void> writeMembershipId(String value) async => membershipId = value;
-
   @override
   Future<void> writeToken(String value) async => token = value;
 }
 
 void main() {
-  testWidgets('successful login opens the server-authorized membership', (
-    tester,
-  ) async {
-    final storage = _MemorySessionStorage();
-    final client = ApiClient(
-      sessionStorage: storage,
-      baseUrl: 'https://api.example.test/api/v1',
-      client: MockClient((request) async {
-        if (request.url.path == '/api/v1/societies/society-1/dashboard') {
-          return http.Response(
-            jsonEncode({
-              'success': true,
-              'data': {
-                'dashboard': {
-                  'role': 'resident',
-                  'flatId': 'flat-1',
-                  'bills': {
-                    'count': 0,
-                    'billedAmount': 0,
-                    'outstandingAmount': 0,
-                  },
-                  'pendingPaymentVerifications': 0,
-                  'recentBills': [],
-                  'recentPayments': [],
-                },
-              },
-            }),
-            200,
-          );
-        }
-        expect(request.url.path, '/api/v1/auth/login');
+  for (final role in ['resident', 'treasurer', 'secretary']) {
+    testWidgets('$role-only membership opens its safe role destination', (
+      tester,
+    ) async {
+      final storage = _MemorySessionStorage();
+      final setup = await _createRouter(storage, roles: [role], primary: role);
+      addTearDown(setup.controller.dispose);
+      addTearDown(setup.client.close);
+
+      await tester.pumpWidget(_app(setup.controller, setup.client));
+      await tester.pumpAndSettle();
+
+      if (role == 'resident') {
+        expect(find.byType(ResidentShell), findsOneWidget);
+        expect(find.text('TOTAL OUTSTANDING DUES'), findsOneWidget);
+        expect(find.textContaining('prototype sample data'), findsNothing);
+      } else {
+        expect(find.text('${_title(role)} dashboard selected'), findsOneWidget);
+        expect(find.textContaining('prototype sample data'), findsOneWidget);
+      }
+      expect(find.text('Switch dashboard'), findsNothing);
+      expect(
+        find.byType(ResidentShell),
+        role == 'resident' ? findsOneWidget : findsNothing,
+      );
+      expect(find.byType(TreasurerShell), findsNothing);
+      expect(find.byType(SecretaryShell), findsNothing);
+    });
+  }
+
+  for (final roles in [
+    ['resident', 'treasurer'],
+    ['resident', 'secretary'],
+  ]) {
+    testWidgets('${roles.join(' + ')} can choose and switch assigned roles', (
+      tester,
+    ) async {
+      final storage = _MemorySessionStorage();
+      final setup = await _createRouter(
+        storage,
+        roles: roles,
+        primary: roles.last,
+      );
+      addTearDown(setup.controller.dispose);
+      addTearDown(setup.client.close);
+
+      await tester.pumpWidget(_app(setup.controller, setup.client));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Choose a dashboard'), findsOneWidget);
+      for (final role in roles) {
+        expect(find.text('${_title(role)} dashboard'), findsOneWidget);
+      }
+      expect(
+        find.text('Secretary dashboard'),
+        roles.contains('secretary') ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.text('Treasurer dashboard'),
+        roles.contains('treasurer') ? findsOneWidget : findsNothing,
+      );
+
+      await tester.tap(find.byKey(ValueKey('dashboard-role-${roles.first}')));
+      await tester.pumpAndSettle();
+      if (roles.first == 'resident') {
+        expect(find.byType(ResidentShell), findsOneWidget);
+        expect(find.text('TOTAL OUTSTANDING DUES'), findsOneWidget);
+      }
+      expect(storage.dashboardSelection, 'membership-1:${roles.first}');
+
+      await tester.tap(find.byTooltip('Switch dashboard'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('${_title(roles.last)} dashboard').last);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('${_title(roles.last)} dashboard selected'),
+        findsOneWidget,
+      );
+      expect(storage.dashboardSelection, 'membership-1:${roles.last}');
+      expect(find.byType(ResidentShell), findsNothing);
+      expect(find.byType(TreasurerShell), findsNothing);
+      expect(find.byType(SecretaryShell), findsNothing);
+    });
+  }
+
+  test('role selection rejects roles not assigned to membership', () async {
+    final setup = await _createRouter(
+      _MemorySessionStorage(),
+      roles: const ['resident', 'treasurer'],
+      primary: 'treasurer',
+    );
+    addTearDown(setup.controller.dispose);
+    addTearDown(setup.client.close);
+    await expectLater(
+      setup.controller.chooseDashboardRole('secretary'),
+      throwsStateError,
+    );
+  });
+
+  test('restored role selection is reused only for its membership', () async {
+    final storage = _MemorySessionStorage()
+      ..dashboardSelection = 'membership-1:resident';
+    final setup = await _createRouter(
+      storage,
+      roles: const ['resident', 'treasurer'],
+      primary: 'treasurer',
+    );
+    addTearDown(setup.controller.dispose);
+    addTearDown(setup.client.close);
+    expect(setup.controller.selectedMembership?.role, 'resident');
+    expect(setup.controller.requiresDashboardRoleSelection, isFalse);
+  });
+}
+
+Widget _app(AuthController controller, ApiClient client) =>
+    FinanceRepositoryProvider(
+      repository: FinanceRepository(apiClient: client),
+      child: AuthProvider(
+        controller: controller,
+        child: MaterialApp(theme: AppTheme.light, home: const AuthRouter()),
+      ),
+    );
+
+Future<({AuthController controller, ApiClient client})> _createRouter(
+  _MemorySessionStorage storage, {
+  required List<String> roles,
+  required String primary,
+}) async {
+  final client = ApiClient(
+    sessionStorage: storage,
+    baseUrl: 'https://api.example.test/api/v1',
+    client: MockClient((request) async {
+      if (request.url.path.endsWith('/dashboard')) {
+        expect(request.url.queryParameters['role'], 'resident');
         return http.Response(
           jsonEncode({
             'success': true,
             'data': {
-              'accessToken': 'issued-token',
-              'user': {
-                'id': 'user-1',
-                'fullName': 'Resident One',
-                'email': 'resident@example.test',
-                'phone': '9876543210',
-              },
-              'memberships': [
-                {
-                  'id': 'membership-1',
-                  'societyId': 'society-1',
-                  'society': {'id': 'society-1', 'name': 'Sample Society'},
-                  'role': 'resident',
-                  'status': 'active',
-                  'flatId': 'flat-1',
-                  'flat': {
-                    'id': 'flat-1',
-                    'wing': 'A',
-                    'flatNumber': 'A-101',
-                    'floor': 1,
-                    'flatType': '1BHK',
-                  },
+              'dashboard': {
+                'role': 'resident',
+                'flatId': 'flat-1',
+                'flats': {'total': 1},
+                'bills': {
+                  'count': 0,
+                  'billedAmount': 0,
+                  'outstandingAmount': 0,
+                  'overdueCount': 0,
+                  'overdueAmount': 0,
                 },
-              ],
+                'collections': {'completedAmount': 0},
+                'pendingPaymentVerifications': {'count': 0, 'amount': 0},
+                'recentBills': [],
+                'recentPayments': [],
+              },
             },
           }),
           200,
         );
-      }),
-    );
-    final controller = AuthController(
-      repository: AuthRepository(apiClient: client, sessionStorage: storage),
-    );
-    addTearDown(controller.dispose);
-    addTearDown(client.close);
-    await controller.restoreSession();
-
-    await tester.pumpWidget(
-      FinanceRepositoryProvider(
-        repository: FinanceRepository(apiClient: client),
-        child: AuthProvider(
-          controller: controller,
-          child: MaterialApp(theme: AppTheme.light, home: const AuthRouter()),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Sign in'), findsOneWidget);
-
-    await tester.ensureVisible(find.text('Sign in'));
-    await tester.tap(find.text('Sign in'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byType(TextFormField).at(0),
-      'A-101-ABC',
-    );
-    await tester.enterText(find.byType(TextFormField).at(1), 'valid-pass-1');
-    await tester.tap(find.text('Log in'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Home'), findsWidgets);
-    expect(find.text('Hello, Resident One'), findsOneWidget);
-    expect(find.textContaining('Sample Society'), findsWidgets);
-    expect(storage.membershipId, 'membership-1');
-  });
+      }
+      if (request.url.path.endsWith('/bills') ||
+          request.url.path.endsWith('/payments') ||
+          request.url.path.endsWith('/receipts')) {
+        expect(request.url.queryParameters['role'], 'resident');
+        final key = request.url.path.endsWith('/bills')
+            ? 'bills'
+            : request.url.path.endsWith('/payments')
+            ? 'payments'
+            : 'receipts';
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              key: [],
+              'pagination': {'page': 1, 'limit': 100, 'total': 0, 'pages': 0},
+            },
+          }),
+          200,
+        );
+      }
+      if (request.url.path.endsWith('/flats/flat-1')) {
+        expect(request.url.queryParameters['role'], 'resident');
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'flat': {
+                'id': 'flat-1',
+                'societyId': 'society-1',
+                'wing': 'A',
+                'flatNumber': 'A-101',
+                'floor': 1,
+                'areaSqFt': 600,
+                'flatType': '1BHK',
+              },
+            },
+          }),
+          200,
+        );
+      }
+      expect(request.url.path, '/api/v1/auth/me');
+      return http.Response(
+        jsonEncode({
+          'success': true,
+          'data': {
+            'user': {'id': 'user-1', 'fullName': 'Authenticated User'},
+            'memberships': [
+              {
+                'id': 'membership-1',
+                'societyId': 'society-1',
+                'society': {'id': 'society-1', 'name': 'Live Society'},
+                'role': primary,
+                'roles': roles,
+                'status': 'active',
+                'flatId': 'flat-1',
+                'flat': {'id': 'flat-1', 'flatNumber': 'A-101'},
+              },
+            ],
+          },
+        }),
+        200,
+      );
+    }),
+  );
+  final controller = AuthController(
+    repository: AuthRepository(apiClient: client, sessionStorage: storage),
+  );
+  await controller.restoreSession();
+  return (controller: controller, client: client);
 }
+
+String _title(String role) => switch (role) {
+  'resident' => 'Resident',
+  'treasurer' => 'Treasurer',
+  'secretary' => 'Secretary',
+  _ => role,
+};

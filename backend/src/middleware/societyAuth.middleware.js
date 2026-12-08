@@ -6,6 +6,7 @@ const {
   toSocietyDTO,
   toMembershipDTO,
 } = require('../modules/societies/society.dto');
+const { getDashboardPermissions } = require('../modules/memberships/membership.roles');
 
 /**
  * Middleware requiring that the authenticated user holds an ACTIVE membership
@@ -62,14 +63,18 @@ const requireActiveMembership = (paramName = 'societyId') => {
 const requireRole = (...allowedRoles) => {
   return (req, res, next) => {
     try {
-      if (!req.membership || req.membership.status !== 'active') {
+      const membership = req.effectiveMembership || req.membership;
+      if (!membership || membership.status !== 'active') {
         throw new AppError('Active society membership is required', 403);
       }
 
-      const membershipRoles = Array.isArray(req.membership.roles)
-        ? req.membership.roles
-        : [req.membership.role];
-      if (!allowedRoles.some((role) => membershipRoles.includes(role))) {
+      const permitted = req.effectiveMembership
+        ? allowedRoles.includes(membership.role)
+        : (Array.isArray(membership.roles)
+            ? membership.roles
+            : [membership.role]
+          ).some((role) => allowedRoles.includes(role));
+      if (!permitted) {
         throw new AppError(
           `Insufficient permissions. Required role: ${allowedRoles.join(' or ')}`,
           403
@@ -82,6 +87,64 @@ const requireRole = (...allowedRoles) => {
     }
   };
 };
+
+const resolveMembershipRole = ({ required = false, dashboardOnly = false } = {}) => {
+  return (req, res, next) => {
+    try {
+      if (!req.membership || req.membership.status !== 'active') {
+        throw new AppError('Active society membership is required', 403);
+      }
+
+      const selectedRole = req.query.role;
+      if (selectedRole === undefined && required) {
+        throw new AppError('A selected role is required', 400);
+      }
+      if (
+        selectedRole !== undefined &&
+        (typeof selectedRole !== 'string' || selectedRole.trim() === '')
+      ) {
+        throw new AppError(
+          'A selected role must be a single non-empty string',
+          400
+        );
+      }
+
+      const role = selectedRole === undefined
+        ? req.membership.role
+        : selectedRole.trim().toLowerCase();
+      const membershipRoles = Array.isArray(req.membership.roles)
+        ? req.membership.roles
+        : [req.membership.role];
+      if (!membershipRoles.includes(role)) {
+        throw new AppError(
+          'Access denied: the selected role is not assigned to this membership',
+          403
+        );
+      }
+      if (
+        dashboardOnly &&
+        !getDashboardPermissions(membershipRoles).includes(role)
+      ) {
+        throw new AppError(
+          'Access denied: the selected role cannot access a finance dashboard',
+          403
+        );
+      }
+
+      req.effectiveMembership = Object.freeze({ ...req.membership, role });
+      if (dashboardOnly) req.dashboardMembership = req.effectiveMembership;
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+};
+
+const resolveSelectedRole = resolveMembershipRole({ required: true });
+const resolveDashboardRole = resolveMembershipRole({
+  required: true,
+  dashboardOnly: true,
+});
 
 /**
  * Middleware enforcing strict society-level data isolation.
@@ -135,5 +198,7 @@ const requireSocietyScope = (req, res, next) => {
 module.exports = {
   requireActiveMembership,
   requireRole,
+  resolveSelectedRole,
+  resolveDashboardRole,
   requireSocietyScope,
 };

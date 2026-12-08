@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
-import '../../../data/models/bill_model.dart';
-import '../../../data/society_provider.dart';
+import '../../finance/data/finance_models.dart';
+import '../../finance/screens/finance_widgets.dart';
 import '../../shared/widgets/empty_state.dart';
+import '../data/resident_finance_state.dart';
+import '../data/resident_finance_route.dart';
 import '../widgets/resident_bill_card.dart';
 import 'bill_details_screen.dart';
 import 'payment_method_screen.dart';
@@ -33,16 +35,19 @@ class _BillsListScreenState extends State<BillsListScreen>
 
   @override
   Widget build(BuildContext context) {
-    final repo = SocietyProvider.of(context);
-    final allBills = repo.residentBills;
-
+    final state = ResidentFinanceProvider.of(context);
+    final allBills = state.data!.bills;
+    final pendingBillIds = state.data!.payments
+        .where((payment) => payment.status == 'pending_verification')
+        .map((payment) => payment.billId)
+        .toSet();
     final unpaidBills = allBills
-        .where((b) => b.status == 'unpaid' || b.status == 'overdue')
+        .where((bill) => bill.status == 'unpaid' || bill.status == 'overdue')
         .toList();
-    final paidBills = allBills.where((b) => b.status == 'paid').toList();
-    final pendingBills =
-        allBills.where((b) => b.status == 'pending_verification').toList();
-
+    final paidBills = allBills.where((bill) => bill.status == 'paid').toList();
+    final pendingBills = allBills
+        .where((bill) => pendingBillIds.contains(bill.id))
+        .toList();
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -61,8 +66,6 @@ class _BillsListScreenState extends State<BillsListScreen>
           labelColor: AppColors.navy,
           unselectedLabelColor: AppColors.textSecondary,
           indicatorColor: AppColors.navy,
-          indicatorWeight: 3,
-          labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
           tabs: [
             Tab(text: 'All (${allBills.length})'),
             Tab(text: 'Unpaid (${unpaidBills.length})'),
@@ -71,56 +74,94 @@ class _BillsListScreenState extends State<BillsListScreen>
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          _buildBillList(allBills),
-          _buildBillList(unpaidBills, emptyTitle: 'No Unpaid Bills'),
-          _buildBillList(paidBills, emptyTitle: 'No Paid Bills'),
-          _buildBillList(
-            pendingBills,
-            emptyTitle: 'No Pending Verifications',
-            emptySubtitle: 'Offline payments waiting for approval will show here.',
-          ),
-        ],
-      ),
+      body: state.billsError != null
+          ? FinanceErrorState(
+              error: state.billsError!,
+              onRetry: state.retryBills,
+            )
+          : RefreshIndicator(
+              onRefresh: state.refresh,
+              child: TabBarView(
+                controller: _tabController,
+                children: [
+                  _BillList(bills: allBills, pendingBillIds: pendingBillIds),
+                  _BillList(
+                    bills: unpaidBills,
+                    pendingBillIds: pendingBillIds,
+                    emptyTitle: 'No Unpaid Bills',
+                  ),
+                  _BillList(
+                    bills: paidBills,
+                    pendingBillIds: pendingBillIds,
+                    emptyTitle: 'No Paid Bills',
+                  ),
+                  _BillList(
+                    bills: pendingBills,
+                    pendingBillIds: pendingBillIds,
+                    emptyTitle: 'No Pending Verifications',
+                    emptyMessage:
+                        'Submitted payments awaiting review appear here.',
+                  ),
+                ],
+              ),
+            ),
     );
   }
+}
 
-  Widget _buildBillList(
-    List<BillModel> bills, {
-    String emptyTitle = 'No Bills Found',
-    String emptySubtitle = 'Bills generated for your flat will appear here.',
-  }) {
+class _BillList extends StatelessWidget {
+  const _BillList({
+    required this.bills,
+    required this.pendingBillIds,
+    this.emptyTitle = 'No Bills Found',
+    this.emptyMessage = 'Bills generated for your flat will appear here.',
+  });
+
+  final List<FinanceBill> bills;
+  final Set<String> pendingBillIds;
+  final String emptyTitle;
+  final String emptyMessage;
+
+  @override
+  Widget build(BuildContext context) {
     if (bills.isEmpty) {
-      return EmptyStateView(
-        icon: Icons.receipt_long_outlined,
-        title: emptyTitle,
-        message: emptySubtitle,
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          const SizedBox(height: 100),
+          EmptyStateView(
+            icon: Icons.receipt_long_outlined,
+            title: emptyTitle,
+            message: emptyMessage,
+          ),
+        ],
       );
     }
-
     return ListView.builder(
       padding: const EdgeInsets.all(16),
       itemCount: bills.length,
       itemBuilder: (context, index) {
         final bill = bills[index];
+        final hasPendingPayment = pendingBillIds.contains(bill.id);
         return ResidentBillCard(
           bill: bill,
-          onTap: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => BillDetailsScreen(bill: bill),
-              ),
-            );
-          },
-          onPayNow: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => PaymentMethodScreen(bill: bill),
-              ),
-            );
-          },
+          pendingPayment: hasPendingPayment,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  withResidentFinance(context, BillDetailsScreen(bill: bill)),
+            ),
+          ),
+          onPayNow: bill.status == 'paid' || hasPendingPayment
+              ? null
+              : () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => withResidentFinance(
+                      context,
+                      PaymentMethodScreen(bill: bill),
+                    ),
+                  ),
+                ),
         );
       },
     );

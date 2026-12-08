@@ -5,6 +5,7 @@ const {
   validateBillGenerationInput,
   validateOfflinePaymentInput,
   validateVerificationInput,
+  validateRazorpayVerificationInput,
   validateListQuery,
   validateObjectId,
 } = require('./finance.validation');
@@ -13,7 +14,7 @@ const listFlats = async (req, res, next) => {
   try {
     const flats = await financeService.listFlats({
       societyId: req.societyScope.society,
-      membership: req.membership,
+      membership: req.effectiveMembership,
     });
     res.status(200).json({ success: true, data: { flats } });
   } catch (error) {
@@ -26,7 +27,7 @@ const getFlat = async (req, res, next) => {
     const flat = await financeService.getFlat({
       societyId: req.societyScope.society,
       flatId: validateObjectId(req.params.flatId, 'flatId'),
-      membership: req.membership,
+      membership: req.effectiveMembership,
     });
     res.status(200).json({ success: true, data: { flat } });
   } catch (error) {
@@ -107,7 +108,7 @@ const listBills = async (req, res, next) => {
     });
     const result = await financeService.listBills({
       societyId: req.societyScope.society,
-      membership: req.membership,
+      membership: req.effectiveMembership,
       filters,
     });
     res.status(200).json({ success: true, data: result });
@@ -121,7 +122,7 @@ const getBill = async (req, res, next) => {
     const bill = await financeService.getBill({
       societyId: req.societyScope.society,
       billId: validateObjectId(req.params.billId, 'billId'),
-      membership: req.membership,
+      membership: req.effectiveMembership,
     });
     res.status(200).json({ success: true, data: { bill } });
   } catch (error) {
@@ -143,7 +144,7 @@ const listPayments = async (req, res, next) => {
     });
     const result = await financeService.listPayments({
       societyId: req.societyScope.society,
-      membership: req.membership,
+      membership: req.effectiveMembership,
       filters,
     });
     res.status(200).json({ success: true, data: result });
@@ -159,7 +160,7 @@ const submitOfflinePayment = async (req, res, next) => {
       societyId: req.societyScope.society,
       billId: validateObjectId(req.params.billId, 'billId'),
       userId: req.user.id,
-      membership: req.membership,
+      membership: req.effectiveMembership,
       ...input,
     });
     res.status(201).json({
@@ -191,12 +192,48 @@ const verifyPayment = async (req, res, next) => {
   }
 };
 
+const createRazorpayOrder = async (req, res, next) => {
+  try {
+    const order = await financeService.createRazorpayOrder({
+      societyId: req.societyScope.society,
+      billId: validateObjectId(req.params.billId, 'billId'),
+      userId: req.user.id,
+      membership: req.effectiveMembership,
+    });
+    res.status(order.reused ? 200 : 201).json({
+      success: true,
+      data: { order },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const verifyRazorpayPayment = async (req, res, next) => {
+  try {
+    const input = validateRazorpayVerificationInput(req.body);
+    const result = await financeService.verifyRazorpayPayment({
+      societyId: req.societyScope.society,
+      userId: req.user.id,
+      membership: req.effectiveMembership,
+      ...input,
+    });
+    res.status(200).json({
+      success: true,
+      message: 'Online payment verified and completed',
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const listReceipts = async (req, res, next) => {
   try {
     const filters = validateListQuery(req.query, { chargeType: true });
     const result = await financeService.listReceipts({
       societyId: req.societyScope.society,
-      membership: req.membership,
+      membership: req.effectiveMembership,
       filters,
     });
     res.status(200).json({ success: true, data: result });
@@ -210,7 +247,7 @@ const getReceipt = async (req, res, next) => {
     const receipt = await financeService.getReceipt({
       societyId: req.societyScope.society,
       receiptId: validateObjectId(req.params.receiptId, 'receiptId'),
-      membership: req.membership,
+      membership: req.effectiveMembership,
     });
     res.status(200).json({ success: true, data: { receipt } });
   } catch (error) {
@@ -222,7 +259,7 @@ const getDashboard = async (req, res, next) => {
   try {
     const dashboard = await financeService.dashboard({
       societyId: req.societyScope.society,
-      membership: req.membership,
+      membership: req.dashboardMembership,
     });
     res.status(200).json({ success: true, data: { dashboard } });
   } catch (error) {
@@ -242,6 +279,8 @@ module.exports = {
   listPayments,
   submitOfflinePayment,
   verifyPayment,
+  createRazorpayOrder,
+  verifyRazorpayPayment,
   listReceipts,
   getReceipt,
   getDashboard,

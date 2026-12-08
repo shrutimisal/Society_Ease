@@ -52,7 +52,8 @@ const userSchema = new mongoose.Schema(
   }
 );
 
-userSchema.index({ email: 1 }, { unique: true, sparse: true, name: 'email_1' });
+// Stable final name for the staged sparse-email index migration.
+userSchema.index({ email: 1 }, { unique: true, sparse: true, name: 'email_1_sparse' });
 userSchema.index({ username: 1 }, { unique: true, sparse: true });
 
 const User = mongoose.model('User', userSchema);

@@ -35,6 +35,9 @@ class SocietyMembership {
     this.wing,
     this.floor,
     this.flatType,
+    this.flatAreaSqFt,
+    this.parkingNumber,
+    this.parkingDetails,
   });
 
   final String id;
@@ -48,14 +51,15 @@ class SocietyMembership {
   final String? wing;
   final int? floor;
   final String? flatType;
+  final double? flatAreaSqFt;
+  final String? parkingNumber;
+  final String? parkingDetails;
 
   bool get isActive => status == 'active';
   List<String> get dashboardRoles => roles
       .where(
         (value) =>
-            value == 'resident' ||
-            value == 'treasurer' ||
-            value == 'secretary',
+            value == 'resident' || value == 'treasurer' || value == 'secretary',
       )
       .toList(growable: false);
   bool get isSupportedRole => dashboardRoles.isNotEmpty;
@@ -72,6 +76,9 @@ class SocietyMembership {
     wing: wing,
     floor: floor,
     flatType: flatType,
+    flatAreaSqFt: flatAreaSqFt,
+    parkingNumber: parkingNumber,
+    parkingDetails: parkingDetails,
   );
 
   factory SocietyMembership.fromJson(Map<String, dynamic> json) {
@@ -97,6 +104,9 @@ class SocietyMembership {
       wing: _optionalString(flat['wing']),
       floor: _optionalInt(flat['floor']),
       flatType: _optionalString(flat['flatType']),
+      flatAreaSqFt: _optionalDouble(flat['areaSqFt']),
+      parkingNumber: _optionalString(flat['parkingNumber']),
+      parkingDetails: _optionalString(flat['parkingDetails']),
     );
   }
 
@@ -154,3 +164,6 @@ String? _optionalString(Object? value) =>
     value is String && value.isNotEmpty ? value : null;
 
 int? _optionalInt(Object? value) => value is num ? value.toInt() : null;
+
+double? _optionalDouble(Object? value) =>
+    value is num && value.isFinite ? value.toDouble() : null;

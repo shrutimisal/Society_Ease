@@ -25,6 +25,8 @@ class PaymentHistoryPage extends StatefulWidget {
 
 class _PaymentHistoryPageState extends State<PaymentHistoryPage> {
   late Future<FinancePage<FinancePayment>> _future;
+  final List<FinancePayment> _additionalPayments = [];
+  bool _loadingMore = false;
 
   @override
   void initState() {
@@ -34,15 +36,49 @@ class _PaymentHistoryPageState extends State<PaymentHistoryPage> {
 
   Future<FinancePage<FinancePayment>> _load() => widget.repository.listPayments(
     widget.membership.societyId,
+    role: widget.membership.role,
     flatId: widget.membership.role == 'resident'
         ? widget.membership.flatId
         : null,
   );
 
   Future<void> _refresh() async {
+    _additionalPayments.clear();
     final future = _load();
-    setState(() => _future = future);
+    setState(() {
+      _future = future;
+    });
     await future;
+  }
+
+  Future<void> _loadMore(FinancePage<FinancePayment> data) async {
+    if (_loadingMore) return;
+    setState(() {
+      _loadingMore = true;
+    });
+    try {
+      final page = await widget.repository.listPayments(
+        widget.membership.societyId,
+        role: widget.membership.role,
+        flatId: widget.membership.role == 'resident'
+            ? widget.membership.flatId
+            : null,
+        page: (_additionalPayments.length + data.items.length) ~/ 100 + 1,
+      );
+      if (mounted) setState(() => _additionalPayments.addAll(page.items));
+    } on ApiException catch (error) {
+      if (mounted) _showError(error.message);
+    } on FormatException catch (error) {
+      if (mounted) _showError(financeFormatError(error));
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -57,10 +93,16 @@ class _PaymentHistoryPageState extends State<PaymentHistoryPage> {
       if (snapshot.hasError) {
         return FinanceErrorState(
           error: snapshot.error!,
-          onRetry: () => setState(() => _future = _load()),
+          onRetry: () {
+            _additionalPayments.clear();
+            setState(() {
+              _future = _load();
+            });
+          },
         );
       }
       final payments = snapshot.data!.items;
+      final shownPayments = [...payments, ..._additionalPayments];
       if (payments.isEmpty) {
         return const FinanceEmptyState(
           title: 'No payments yet',
@@ -75,17 +117,39 @@ class _PaymentHistoryPageState extends State<PaymentHistoryPage> {
           padding: const EdgeInsets.all(16),
           children: [
             Text(
-              '${snapshot.data!.total} transactions',
+              widget.officerView
+                  ? '${snapshot.data!.total} transactions'
+                  : '${shownPayments.length} of ${snapshot.data!.total} transactions',
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 8),
-            for (final payment in payments)
+            for (final payment in shownPayments)
               _PaymentCard(payment: payment, showFlat: widget.officerView),
-            if (payments.length < snapshot.data!.total)
+            if (!widget.officerView &&
+                shownPayments.length < snapshot.data!.total)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Center(
+                  child: OutlinedButton(
+                    onPressed: _loadingMore
+                        ? null
+                        : () => _loadMore(snapshot.data!),
+                    child: _loadingMore
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Load more payments'),
+                  ),
+                ),
+              ),
+            if (widget.officerView &&
+                shownPayments.length < snapshot.data!.total)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text(
-                  'Showing the latest ${payments.length} transactions.',
+                  'Showing the latest ${shownPayments.length} transactions.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: AppColors.textSecondary,
@@ -160,7 +224,12 @@ class _PaymentCard extends StatelessWidget {
           ],
           const SizedBox(height: 6),
           Text(
-            _dateTimeLabel(payment.createdAt),
+            showFlat
+                ? _dateTimeLabel(payment.createdAt)
+                : payment.status == 'completed' &&
+                      payment.verificationDate != null
+                ? 'Verified ${_dateTimeLabel(payment.verificationDate!)}'
+                : 'Submitted ${_dateTimeLabel(payment.createdAt)}',
             style: Theme.of(
               context,
             ).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
@@ -176,11 +245,13 @@ class PaymentVerificationPage extends StatefulWidget {
     super.key,
     required this.repository,
     required this.societyId,
+    required this.role,
     required this.onChanged,
   });
 
   final FinanceRepository repository;
   final String societyId;
+  final String role;
   final VoidCallback onChanged;
 
   @override
@@ -200,12 +271,15 @@ class _PaymentVerificationPageState extends State<PaymentVerificationPage> {
 
   Future<FinancePage<FinancePayment>> _load() => widget.repository.listPayments(
     widget.societyId,
+    role: widget.role,
     status: 'pending_verification',
   );
 
   Future<void> _refresh() async {
     final future = _load();
-    setState(() => _future = future);
+    setState(() {
+      _future = future;
+    });
     await future;
   }
 
@@ -240,6 +314,7 @@ class _PaymentVerificationPageState extends State<PaymentVerificationPage> {
       final result = await widget.repository.verifyPayment(
         widget.societyId,
         payment.id,
+        role: widget.role,
         approve: approve,
         rejectionReason: reason,
       );
@@ -284,7 +359,9 @@ class _PaymentVerificationPageState extends State<PaymentVerificationPage> {
           if (snapshot.hasError) {
             return FinanceErrorState(
               error: snapshot.error!,
-              onRetry: () => setState(() => _future = _load()),
+              onRetry: () => setState(() {
+                _future = _load();
+              }),
             );
           }
           final payments = snapshot.data!.items;
@@ -457,6 +534,8 @@ class ReceiptsPage extends StatefulWidget {
 
 class _ReceiptsPageState extends State<ReceiptsPage> {
   late Future<FinancePage<FinanceReceipt>> _future;
+  final List<FinanceReceipt> _additionalReceipts = [];
+  bool _loadingMore = false;
 
   @override
   void initState() {
@@ -466,15 +545,49 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
 
   Future<FinancePage<FinanceReceipt>> _load() => widget.repository.listReceipts(
     widget.membership.societyId,
+    role: widget.membership.role,
     flatId: widget.membership.role == 'resident'
         ? widget.membership.flatId
         : null,
   );
 
   Future<void> _refresh() async {
+    _additionalReceipts.clear();
     final future = _load();
-    setState(() => _future = future);
+    setState(() {
+      _future = future;
+    });
     await future;
+  }
+
+  Future<void> _loadMore(FinancePage<FinanceReceipt> data) async {
+    if (_loadingMore) return;
+    setState(() {
+      _loadingMore = true;
+    });
+    try {
+      final page = await widget.repository.listReceipts(
+        widget.membership.societyId,
+        role: widget.membership.role,
+        flatId: widget.membership.role == 'resident'
+            ? widget.membership.flatId
+            : null,
+        page: (_additionalReceipts.length + data.items.length) ~/ 100 + 1,
+      );
+      if (mounted) setState(() => _additionalReceipts.addAll(page.items));
+    } on ApiException catch (error) {
+      if (mounted) _showError(error.message);
+    } on FormatException catch (error) {
+      if (mounted) _showError(financeFormatError(error));
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -489,10 +602,16 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
       if (snapshot.hasError) {
         return FinanceErrorState(
           error: snapshot.error!,
-          onRetry: () => setState(() => _future = _load()),
+          onRetry: () {
+            _additionalReceipts.clear();
+            setState(() {
+              _future = _load();
+            });
+          },
         );
       }
       final receipts = snapshot.data!.items;
+      final shownReceipts = [...receipts, ..._additionalReceipts];
       if (receipts.isEmpty) {
         return const FinanceEmptyState(
           title: 'No receipts available',
@@ -506,7 +625,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            for (final receipt in receipts)
+            for (final receipt in shownReceipts)
               Card(
                 margin: const EdgeInsets.symmetric(vertical: 5),
                 child: ListTile(
@@ -540,6 +659,24 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
                   onTap: () => _openReceipt(receipt),
                 ),
               ),
+            if (shownReceipts.length < snapshot.data!.total)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: OutlinedButton(
+                    onPressed: _loadingMore
+                        ? null
+                        : () => _loadMore(snapshot.data!),
+                    child: _loadingMore
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Load more receipts'),
+                  ),
+                ),
+              ),
           ],
         ),
       );
@@ -559,7 +696,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
   }
 }
 
-class _ReceiptDetailsDialog extends StatelessWidget {
+class _ReceiptDetailsDialog extends StatefulWidget {
   const _ReceiptDetailsDialog({
     required this.repository,
     required this.receipt,
@@ -573,11 +710,24 @@ class _ReceiptDetailsDialog extends StatelessWidget {
   final AuthUser user;
 
   @override
+  State<_ReceiptDetailsDialog> createState() => _ReceiptDetailsDialogState();
+}
+
+class _ReceiptDetailsDialogState extends State<_ReceiptDetailsDialog> {
+  late Future<_ReceiptContext> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  @override
   Widget build(BuildContext context) => AlertDialog(
     scrollable: true,
     title: const Text('Digital receipt'),
     content: FutureBuilder<_ReceiptContext>(
-      future: _load(),
+      future: _future,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const SizedBox(
@@ -587,21 +737,39 @@ class _ReceiptDetailsDialog extends StatelessWidget {
         }
         if (snapshot.hasError) {
           final error = snapshot.error;
-          return Text(
-            error is ApiException
-                ? error.message
-                : 'Unable to load receipt details.',
-            style: const TextStyle(color: AppColors.error),
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                error is ApiException
+                    ? error.message
+                    : 'Unable to load receipt details.',
+                style: const TextStyle(color: AppColors.error),
+              ),
+              TextButton(
+                onPressed: () => setState(() {
+                  _future = _load();
+                }),
+                child: const Text('Try again'),
+              ),
+            ],
           );
         }
         final data = snapshot.data!;
+        final detailedReceipt = data.receipt;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            _ReceiptLine(label: 'Society', value: membership.societyName),
-            _ReceiptLine(label: 'Receipt number', value: receipt.receiptNumber),
-            _ReceiptLine(label: 'Resident', value: user.fullName),
+            _ReceiptLine(
+              label: 'Society',
+              value: widget.membership.societyName,
+            ),
+            _ReceiptLine(
+              label: 'Receipt number',
+              value: detailedReceipt.receiptNumber,
+            ),
+            _ReceiptLine(label: 'Resident', value: widget.user.fullName),
             _ReceiptLine(
               label: 'Flat',
               value: '${data.flat.wing}-${data.flat.flatNumber}',
@@ -612,9 +780,9 @@ class _ReceiptDetailsDialog extends StatelessWidget {
             ),
             _ReceiptLine(
               label: 'Charge type',
-              value: _receiptType(receipt.chargeType),
+              value: _receiptType(detailedReceipt.chargeType),
             ),
-            if (receipt.chargeType == 'parking' &&
+            if (detailedReceipt.chargeType == 'parking' &&
                 data.flat.parkingNumber != null)
               _ReceiptLine(
                 label: 'Parking space',
@@ -622,11 +790,13 @@ class _ReceiptDetailsDialog extends StatelessWidget {
               ),
             _ReceiptLine(
               label: 'Amount received',
-              value: financeMoney(receipt.amountReceived),
+              value: financeMoney(detailedReceipt.amountReceived),
             ),
             _ReceiptLine(
               label: 'Payment date',
-              value: _dateLabel(receipt.paymentDate ?? receipt.issuedAt),
+              value: _dateLabel(
+                detailedReceipt.paymentDate ?? detailedReceipt.issuedAt,
+              ),
             ),
             if (data.payment != null)
               _ReceiptLine(
@@ -660,27 +830,51 @@ class _ReceiptDetailsDialog extends StatelessWidget {
   );
 
   Future<_ReceiptContext> _load() async {
-    final bill = await repository.getBill(membership.societyId, receipt.billId);
-    final flat = await repository.getFlat(membership.societyId, receipt.flatId);
-    final payments = await repository.listPayments(
-      membership.societyId,
-      flatId: receipt.flatId,
-      billId: receipt.billId,
+    final detailedReceipt = await widget.repository.getReceipt(
+      widget.membership.societyId,
+      widget.receipt.id,
+      role: widget.membership.role,
+    );
+    final bill = await widget.repository.getBill(
+      widget.membership.societyId,
+      detailedReceipt.billId,
+      role: widget.membership.role,
+    );
+    final flat = await widget.repository.getFlat(
+      widget.membership.societyId,
+      detailedReceipt.flatId,
+      role: widget.membership.role,
+    );
+    final payments = await widget.repository.listPayments(
+      widget.membership.societyId,
+      role: widget.membership.role,
+      billId: detailedReceipt.billId,
     );
     FinancePayment? payment;
     for (final candidate in payments.items) {
-      if (candidate.id == receipt.paymentId) {
+      if (candidate.id == detailedReceipt.paymentId) {
         payment = candidate;
         break;
       }
     }
-    return _ReceiptContext(bill: bill, flat: flat, payment: payment);
+    return _ReceiptContext(
+      receipt: detailedReceipt,
+      bill: bill,
+      flat: flat,
+      payment: payment,
+    );
   }
 }
 
 class _ReceiptContext {
-  const _ReceiptContext({required this.bill, required this.flat, this.payment});
+  const _ReceiptContext({
+    required this.receipt,
+    required this.bill,
+    required this.flat,
+    this.payment,
+  });
 
+  final FinanceReceipt receipt;
   final FinanceBill bill;
   final FinanceFlat flat;
   final FinancePayment? payment;

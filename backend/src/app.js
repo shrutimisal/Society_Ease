@@ -56,6 +56,13 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 
+// Razorpay signs the exact webhook bytes. This route must be parsed before
+// the application-wide JSON parser consumes the body.
+app.use(
+  '/api/v1/webhooks/razorpay',
+  express.raw({ type: 'application/json', limit: '1mb' })
+);
+
 // 3. Request Body Parsing with reasonable size limits
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));

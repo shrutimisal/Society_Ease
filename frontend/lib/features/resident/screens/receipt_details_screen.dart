@@ -2,437 +2,242 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/currency_formatter.dart';
-import '../../../data/models/receipt_model.dart';
-import '../../../data/society_provider.dart';
+import '../../auth/data/auth_provider.dart';
+import '../../finance/data/finance_models.dart';
+import '../data/resident_finance_state.dart';
 
-class ReceiptDetailsScreen extends StatelessWidget {
-  final ReceiptModel receipt;
-
+class ReceiptDetailsScreen extends StatefulWidget {
   const ReceiptDetailsScreen({super.key, required this.receipt});
 
-  void _simulateAction(BuildContext context, String action) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Prototype action: $action simulated for Receipt ${receipt.receiptNumber}.',
-        ),
-      ),
+  final Object receipt;
+
+  FinanceReceipt get financeReceipt => receipt as FinanceReceipt;
+
+  @override
+  State<ReceiptDetailsScreen> createState() => _ReceiptDetailsScreenState();
+}
+
+class _ReceiptDetailsScreenState extends State<ReceiptDetailsScreen> {
+  late Future<
+    ({FinanceReceipt receipt, FinanceBill bill, FinancePayment? payment})
+  >
+  _details;
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _started = true;
+      _details = _load();
+    }
+  }
+
+  Future<({FinanceReceipt receipt, FinanceBill bill, FinancePayment? payment})>
+  _load() async {
+    final finance = ResidentFinanceProvider.of(context);
+    final receipt = await finance.getReceipt(widget.financeReceipt.id);
+    final values = await Future.wait<Object>([
+      finance.getBill(receipt.billId),
+      finance.listBillPayments(receipt.billId),
+    ]);
+    final payments = values[1] as List<FinancePayment>;
+    final payment = payments.cast<FinancePayment?>().firstWhere(
+      (item) => item?.id == receipt.paymentId,
+      orElse: () => null,
     );
+    if (payment == null || payment.status != 'completed') {
+      throw const FormatException(
+        'This receipt is not linked to a completed payment.',
+      );
+    }
+    return (receipt: receipt, bill: values[0] as FinanceBill, payment: payment);
+  }
+
+  Future<void> _refresh() async {
+    final future = _load();
+    setState(() => _details = future);
+    await future;
   }
 
   @override
-  Widget build(BuildContext context) {
-    final repo = SocietyProvider.of(context);
-    final soc = repo.society;
-
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        elevation: 0,
-        title: const Text(
-          'Official Society Receipt',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: AppColors.navy,
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Share',
-            icon: const Icon(Icons.share_outlined, color: AppColors.navy),
-            onPressed: () => _simulateAction(context, 'Share'),
-          ),
-          IconButton(
-            tooltip: 'Print',
-            icon: const Icon(Icons.print_outlined, color: AppColors.navy),
-            onPressed: () => _simulateAction(context, 'Print'),
-          ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            // Formal Indian Housing Society Receipt Card
-            Container(
-              padding: const EdgeInsets.all(22),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: AppColors.background,
+    appBar: AppBar(
+      backgroundColor: AppColors.surface,
+      title: const Text('Payment Receipt'),
+    ),
+    body:
+        FutureBuilder<
+          ({FinanceReceipt receipt, FinanceBill bill, FinancePayment? payment})
+        >(
+          future: _details,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (snapshot.hasError || !snapshot.hasData) {
+              return _ReceiptError(
+                message: snapshot.error?.toString() ?? 'Receipt unavailable.',
+                onRetry: _refresh,
+              );
+            }
+            final receipt = snapshot.data!.receipt;
+            final bill = snapshot.data!.bill;
+            final payment = snapshot.data!.payment!;
+            final membership = AuthProvider.of(context).selectedMembership!;
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(22),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.border),
                   ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Society Header Lockup
-                  Center(
-                    child: Column(
-                      children: [
-                        Text(
-                          soc.name,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.navy,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          'Reg. No: ${soc.registrationNumber}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          soc.address,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 16),
-                  const Divider(color: AppColors.navy, thickness: 1.5),
-                  const SizedBox(height: 12),
-
-                  // Receipt Badge & Numbers
-                  Column(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            receipt.receiptType == 'parking'
-                                ? 'PARKING MAINTENANCE RECEIPT'
-                                : 'MAINTENANCE RECEIPT',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.navy,
-                              letterSpacing: 0.8,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            receipt.receiptNumber,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.blue,
-                            ),
-                          ),
-                        ],
+                      const Icon(
+                        Icons.verified_outlined,
+                        color: AppColors.success,
+                        size: 38,
                       ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            const Text(
-                              'Date of Issue',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              AppFormatters.formatDate(receipt.date),
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 16),
-                  const Divider(color: AppColors.border),
-                  const SizedBox(height: 12),
-
-                  // Member Information
-                  _ReceiptRow(
-                    label: 'Received with thanks from:',
-                    value: receipt.residentName,
-                    isBold: true,
-                  ),
-                  _ReceiptRow(
-                    label: 'Flat / Unit Number:',
-                    value: 'Flat ${receipt.flatNumber}',
-                    isBold: true,
-                  ),
-                  if (receipt.parkingNumber != null)
-                    _ReceiptRow(
-                      label: 'Parking Space:',
-                      value: receipt.parkingNumber!,
-                      isBold: true,
-                    ),
-                  _ReceiptRow(
-                    label: 'Against Bill Number:',
-                    value: receipt.billNumber,
-                  ),
-                  _ReceiptRow(
-                    label: 'Billing Cycle / Period:',
-                    value: receipt.billingPeriod,
-                  ),
-                  _ReceiptRow(
-                    label: 'Payment Method:',
-                    value: receipt.paymentMode,
-                  ),
-                  _ReceiptRow(
-                    label: 'Bank Reference / UTR:',
-                    value: receipt.referenceNumber,
-                  ),
-                  const _ReceiptRow(
-                    label: 'Payment Status:',
-                    value: 'Paid · Confirmed',
-                  ),
-
-                  const SizedBox(height: 16),
-                  const Divider(color: AppColors.border),
-                  const SizedBox(height: 12),
-
-                  // Itemized Heads
-                  const Text(
-                    'Charges Cleared:',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.navy,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-
-                  ...receipt.chargesBreakdown.entries.map((entry) {
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              entry.key,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            AppFormatters.formatCurrency(entry.value),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.navy,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-
-                  const SizedBox(height: 12),
-                  const Divider(color: AppColors.navy, thickness: 1.2),
-                  const SizedBox(height: 8),
-
-                  // Total Amount & Words
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    runSpacing: 4,
-                    children: [
-                      const Text(
-                        'TOTAL RECEIVED',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.navy,
-                        ),
-                      ),
+                      const SizedBox(height: 10),
                       Text(
-                        AppFormatters.formatCurrency(receipt.amount),
+                        membership.societyName,
+                        textAlign: TextAlign.center,
                         style: const TextStyle(
-                          fontSize: 20,
+                          color: AppColors.navy,
+                          fontSize: 17,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.success,
                         ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Official payment receipt',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: AppColors.textSecondary),
+                      ),
+                      const Divider(height: 28),
+                      _ReceiptRow(
+                        label: 'Receipt Number',
+                        value: receipt.receiptNumber,
+                      ),
+                      _ReceiptRow(label: 'Bill Number', value: bill.billNumber),
+                      _ReceiptRow(
+                        label: 'Flat',
+                        value: membership.flatNumber ?? '—',
+                      ),
+                      _ReceiptRow(
+                        label: 'Charge',
+                        value: _chargeName(receipt.chargeType),
+                      ),
+                      _ReceiptRow(
+                        label: 'Amount Received',
+                        value: AppFormatters.formatCurrency(
+                          receipt.amountReceived,
+                        ),
+                        bold: true,
+                      ),
+                      _ReceiptRow(
+                        label: 'Payment Date',
+                        value: AppFormatters.formatDate(
+                          receipt.paymentDate ??
+                              payment.verificationDate ??
+                              receipt.issuedAt,
+                        ),
+                      ),
+                      _ReceiptRow(
+                        label: 'Payment Method',
+                        value:
+                            payment.offlineMode?.replaceAll('_', ' ') ??
+                            payment.paymentMethod,
+                      ),
+                      if (payment.transactionReference != null)
+                        _ReceiptRow(
+                          label: 'Reference',
+                          value: payment.transactionReference!,
+                        ),
+                      _ReceiptRow(
+                        label: 'Issued At',
+                        value: AppFormatters.formatDate(receipt.issuedAt),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Amount in words: ${receipt.amountInWords}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontStyle: FontStyle.italic,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-
-                  const SizedBox(height: 28),
-
-                  // Signature / Authorized Stamp
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.successSoft,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: const Color(0xFFA5D6A7)),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.verified,
-                              size: 16,
-                              color: AppColors.success,
-                            ),
-                            SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                'DIGITALLY VERIFIED',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.success,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            soc.treasurerName,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.navy,
-                            ),
-                          ),
-                          const Text(
-                            'Authorized Signatory (Treasurer)',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            // Download PDF action button
-            ElevatedButton.icon(
-              onPressed: () => _simulateAction(context, 'Download PDF Receipt'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.blue,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
                 ),
-                minimumSize: const Size(double.infinity, 48),
-              ),
-              icon: const Icon(Icons.download, size: 20),
-              label: const Text(
-                'Download Official PDF Receipt',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-              ),
-            ),
-          ],
+              ],
+            );
+          },
         ),
-      ),
-    );
-  }
+  );
 }
 
-class _ReceiptRow extends StatelessWidget {
-  final String label;
-  final String value;
-  final bool isBold;
+String _chargeName(String type) => switch (type) {
+  'maintenance' => 'Maintenance',
+  'parking' => 'Parking',
+  'legacy_combined' => 'Society charges',
+  _ => type,
+};
 
+class _ReceiptRow extends StatelessWidget {
   const _ReceiptRow({
     required this.label,
     required this.value,
-    this.isBold = false,
+    this.bold = false,
   });
 
+  final String label;
+  final String value;
+  final bool bold;
+
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 7),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(color: AppColors.textSecondary),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _ReceiptError extends StatelessWidget {
+  const _ReceiptError({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            flex: 2,
-            child: Text(
-              label,
-              style: const TextStyle(
-                fontSize: 12,
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ),
-          Expanded(
-            flex: 3,
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: isBold ? FontWeight.w700 : FontWeight.w500,
-                color: AppColors.navy,
-              ),
-            ),
-          ),
+          Text(message, textAlign: TextAlign.center),
+          const SizedBox(height: 12),
+          OutlinedButton(onPressed: onRetry, child: const Text('Try again')),
         ],
       ),
-    );
-  }
+    ),
+  );
 }

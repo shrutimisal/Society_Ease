@@ -39,17 +39,31 @@ class ApiClient {
   Future<Map<String, dynamic>> post(
     String path, {
     Object? body,
+    Map<String, String>? queryParameters,
     bool authenticated = true,
   }) {
-    return _request('POST', path, body: body, authenticated: authenticated);
+    return _request(
+      'POST',
+      path,
+      body: body,
+      queryParameters: queryParameters,
+      authenticated: authenticated,
+    );
   }
 
   Future<Map<String, dynamic>> patch(
     String path, {
     Object? body,
+    Map<String, String>? queryParameters,
     bool authenticated = true,
   }) {
-    return _request('PATCH', path, body: body, authenticated: authenticated);
+    return _request(
+      'PATCH',
+      path,
+      body: body,
+      queryParameters: queryParameters,
+      authenticated: authenticated,
+    );
   }
 
   Future<Map<String, dynamic>> put(

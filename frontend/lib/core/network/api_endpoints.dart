@@ -23,7 +23,11 @@ abstract final class ApiEndpoints {
       '${bills(societyId)}/$billId';
   static String offlinePayment(String societyId, String billId) =>
       '${bill(societyId, billId)}/payments/offline';
+  static String razorpayOrder(String societyId, String billId) =>
+      '${bill(societyId, billId)}/payments/razorpay/order';
   static String payments(String societyId) => '${society(societyId)}/payments';
+  static String razorpayVerify(String societyId) =>
+      '${payments(societyId)}/razorpay/verify';
   static String verifyPayment(String societyId, String paymentId) =>
       '${payments(societyId)}/$paymentId/verification';
   static String receipts(String societyId) => '${society(societyId)}/receipts';

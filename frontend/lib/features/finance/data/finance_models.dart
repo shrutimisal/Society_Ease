@@ -52,6 +52,7 @@ class FinanceBill {
     required this.dueDate,
     required this.status,
     this.areaSqFt,
+    this.billingCalculationSnapshot,
     this.appliedRates = const {},
     this.flatNumber,
   });
@@ -68,6 +69,7 @@ class FinanceBill {
   final DateTime dueDate;
   final String status;
   final double? areaSqFt;
+  final FinanceBillingCalculationSnapshot? billingCalculationSnapshot;
   final Map<String, double> appliedRates;
 
   double get parkingAmount => charges['parking'] ?? 0;
@@ -87,6 +89,18 @@ class FinanceBill {
     final rateValues = snapshot['rates'] == null
         ? const <String, dynamic>{}
         : _object(snapshot['rates'], 'billingCalculationSnapshot.rates');
+    final calculationSnapshot = json['billingCalculationSnapshot'] == null
+        ? null
+        : FinanceBillingCalculationSnapshot.fromJson(snapshot);
+    const nullableRateFields = {
+      'maintenancePerSqFt',
+      'fixedMonthlyAmount',
+      'waterPerSqFt',
+      'sinkingFundPerSqFt',
+      'repairFundPerSqFt',
+      'parkingPerSlot',
+      'otherPerFlat',
+    };
     return FinanceBill(
       id: _string(json, 'id'),
       societyId: _string(json, 'societyId'),
@@ -103,13 +117,128 @@ class FinanceBill {
       dueDate: _date(json['dueDate'], 'dueDate'),
       status: _string(json, 'status'),
       areaSqFt: _optionalNumber(snapshot['areaSqFt']),
+      billingCalculationSnapshot: calculationSnapshot,
       appliedRates: {
         for (final entry in rateValues.entries)
-          entry.key: _number(
-            entry.value,
-            'billingCalculationSnapshot.rates.${entry.key}',
-          ),
+          if (entry.key != 'maintenanceMethod' &&
+              entry.key != 'bhkRates' &&
+              !(entry.value == null && nullableRateFields.contains(entry.key)))
+            entry.key: _number(
+              entry.value,
+              'billingCalculationSnapshot.rates.${entry.key}',
+            ),
       },
+    );
+  }
+}
+
+class FinanceBillingCalculationSnapshot {
+  const FinanceBillingCalculationSnapshot({
+    this.areaSqFt,
+    this.rates,
+    this.flatMaintenanceOverrideApplied,
+    this.flatParkingOverrideApplied,
+  });
+
+  final double? areaSqFt;
+  final FinanceBillingSnapshotRates? rates;
+  final bool? flatMaintenanceOverrideApplied;
+  final bool? flatParkingOverrideApplied;
+
+  factory FinanceBillingCalculationSnapshot.fromJson(
+    Map<String, dynamic> json,
+  ) {
+    final ratesValue = json['rates'];
+    final maintenanceOverride = json['flatMaintenanceOverrideApplied'];
+    final parkingOverride = json['flatParkingOverrideApplied'];
+    return FinanceBillingCalculationSnapshot(
+      areaSqFt: _optionalNumber(json['areaSqFt']),
+      rates: ratesValue == null
+          ? null
+          : FinanceBillingSnapshotRates.fromJson(
+              _object(ratesValue, 'billingCalculationSnapshot.rates'),
+            ),
+      flatMaintenanceOverrideApplied: _optionalBool(
+        maintenanceOverride,
+        'billingCalculationSnapshot.flatMaintenanceOverrideApplied',
+      ),
+      flatParkingOverrideApplied: _optionalBool(
+        parkingOverride,
+        'billingCalculationSnapshot.flatParkingOverrideApplied',
+      ),
+    );
+  }
+}
+
+class FinanceBillingSnapshotRates {
+  const FinanceBillingSnapshotRates({
+    this.maintenanceMethod,
+    this.maintenancePerSqFt,
+    this.fixedMonthlyAmount,
+    this.bhkRates = const [],
+    this.waterPerSqFt,
+    this.sinkingFundPerSqFt,
+    this.repairFundPerSqFt,
+    this.parkingPerSlot,
+    this.otherPerFlat,
+  });
+
+  final String? maintenanceMethod;
+  final double? maintenancePerSqFt;
+  final double? fixedMonthlyAmount;
+  final List<BhkRate> bhkRates;
+  final double? waterPerSqFt;
+  final double? sinkingFundPerSqFt;
+  final double? repairFundPerSqFt;
+  final double? parkingPerSlot;
+  final double? otherPerFlat;
+
+  factory FinanceBillingSnapshotRates.fromJson(Map<String, dynamic> json) {
+    final method = _optionalString(json['maintenanceMethod']);
+    if (json['maintenanceMethod'] != null && method == null) {
+      throw const FormatException(
+        'Server response has an invalid billingCalculationSnapshot.rates.maintenanceMethod.',
+      );
+    }
+    const supportedMethods = {'fixed_per_flat', 'by_bhk', 'legacy_per_sq_ft'};
+    if (method != null && !supportedMethods.contains(method)) {
+      throw FormatException(
+        'Server response has an unsupported billingCalculationSnapshot.rates.maintenanceMethod: $method.',
+      );
+    }
+    return FinanceBillingSnapshotRates(
+      maintenanceMethod: method,
+      maintenancePerSqFt: _nullableNumber(
+        json['maintenancePerSqFt'],
+        'billingCalculationSnapshot.rates.maintenancePerSqFt',
+      ),
+      fixedMonthlyAmount: _nullableNumber(
+        json['fixedMonthlyAmount'],
+        'billingCalculationSnapshot.rates.fixedMonthlyAmount',
+      ),
+      bhkRates: _array(
+        json['bhkRates'],
+      ).map(BhkRate.fromJson).toList(growable: false),
+      waterPerSqFt: _nullableNumber(
+        json['waterPerSqFt'],
+        'billingCalculationSnapshot.rates.waterPerSqFt',
+      ),
+      sinkingFundPerSqFt: _nullableNumber(
+        json['sinkingFundPerSqFt'],
+        'billingCalculationSnapshot.rates.sinkingFundPerSqFt',
+      ),
+      repairFundPerSqFt: _nullableNumber(
+        json['repairFundPerSqFt'],
+        'billingCalculationSnapshot.rates.repairFundPerSqFt',
+      ),
+      parkingPerSlot: _nullableNumber(
+        json['parkingPerSlot'],
+        'billingCalculationSnapshot.rates.parkingPerSlot',
+      ),
+      otherPerFlat: _nullableNumber(
+        json['otherPerFlat'],
+        'billingCalculationSnapshot.rates.otherPerFlat',
+      ),
     );
   }
 }
@@ -175,6 +304,36 @@ class FinancePayment {
       rejectionReason: _optionalString(verification['rejectionReason']),
     );
   }
+}
+
+class RazorpayOrder {
+  const RazorpayOrder({
+    required this.paymentId,
+    required this.orderId,
+    required this.amount,
+    required this.currency,
+    required this.keyId,
+    required this.status,
+    required this.reused,
+  });
+
+  final String paymentId;
+  final String orderId;
+  final int amount;
+  final String currency;
+  final String keyId;
+  final String status;
+  final bool reused;
+
+  factory RazorpayOrder.fromJson(Map<String, dynamic> json) => RazorpayOrder(
+    paymentId: _string(json, 'paymentId'),
+    orderId: _string(json, 'orderId'),
+    amount: _int(json['amount'], 'amount'),
+    currency: _string(json, 'currency'),
+    keyId: _string(json, 'keyId'),
+    status: _string(json, 'status'),
+    reused: json['reused'] == true,
+  );
 }
 
 class FinanceReceipt {
@@ -309,22 +468,26 @@ class FinanceDashboard {
     required this.outstandingAmount,
     required this.overdueCount,
     required this.overdueAmount,
+    this.nextDueDate,
     required this.collectedAmount,
     required this.pendingVerificationCount,
     required this.pendingVerificationAmount,
     this.flatId,
+    this.flatCompliance,
     this.recentBills = const [],
     this.recentPayments = const [],
   });
 
   final String role;
   final String? flatId;
+  final FinanceFlatCompliance? flatCompliance;
   final int flatCount;
   final int billCount;
   final double billedAmount;
   final double outstandingAmount;
   final int overdueCount;
   final double overdueAmount;
+  final DateTime? nextDueDate;
   final double collectedAmount;
   final int pendingVerificationCount;
   final double pendingVerificationAmount;
@@ -341,6 +504,7 @@ class FinanceDashboard {
         : const <String, dynamic>{};
     final billStats = _optionalObject(bills);
     final collectionStats = _optionalObject(collections);
+    final flatCompliance = json['flatCompliance'];
     return FinanceDashboard(
       role: _string(json, 'role'),
       flatId: _optionalString(json['flatId']),
@@ -350,11 +514,17 @@ class FinanceDashboard {
       outstandingAmount: _numberOrZero(billStats['outstandingAmount']),
       overdueCount: _intOrZero(billStats['overdueCount']),
       overdueAmount: _numberOrZero(billStats['overdueAmount']),
+      nextDueDate: _optionalDate(billStats['nextDueDate']),
       collectedAmount: _numberOrZero(collectionStats['completedAmount']),
       pendingVerificationCount: pending is num
           ? pending.toInt()
           : _intOrZero(pendingObject['count']),
       pendingVerificationAmount: _numberOrZero(pendingObject['amount']),
+      flatCompliance: flatCompliance == null
+          ? null
+          : FinanceFlatCompliance.fromJson(
+              _object(flatCompliance, 'flatCompliance'),
+            ),
       recentBills: _array(
         json['recentBills'],
       ).map(FinanceBill.fromJson).toList(growable: false),
@@ -363,6 +533,28 @@ class FinanceDashboard {
       ).map(FinancePayment.fromJson).toList(growable: false),
     );
   }
+}
+
+class FinanceFlatCompliance {
+  const FinanceFlatCompliance({
+    required this.billedFlats,
+    required this.fullyPaidFlats,
+    required this.flatsWithOutstanding,
+    required this.overdueFlats,
+  });
+
+  final int billedFlats;
+  final int fullyPaidFlats;
+  final int flatsWithOutstanding;
+  final int overdueFlats;
+
+  factory FinanceFlatCompliance.fromJson(Map<String, dynamic> json) =>
+      FinanceFlatCompliance(
+        billedFlats: _intOrZero(json['billedFlats']),
+        fullyPaidFlats: _intOrZero(json['fullyPaidFlats']),
+        flatsWithOutstanding: _intOrZero(json['flatsWithOutstanding']),
+        overdueFlats: _intOrZero(json['overdueFlats']),
+      );
 }
 
 class FinancePage<T> {
@@ -410,6 +602,11 @@ double _number(Object? value, String field) {
 double _numberOrZero(Object? value) =>
     value is num && value.isFinite ? value.toDouble() : 0;
 
+double? _nullableNumber(Object? value, String field) {
+  if (value == null) return null;
+  return _number(value, field);
+}
+
 double? _optionalNumber(Object? value) =>
     value is num && value.isFinite ? value.toDouble() : null;
 
@@ -423,6 +620,12 @@ int _int(Object? value, String field) {
 int _intOrZero(Object? value) => value is num ? value.toInt() : 0;
 
 int? _optionalInt(Object? value) => value is num ? value.toInt() : null;
+
+bool? _optionalBool(Object? value, String field) {
+  if (value == null) return null;
+  if (value is bool) return value;
+  throw FormatException('Server response has an invalid $field.');
+}
 
 DateTime _date(Object? value, String field) {
   final parsed = _optionalDate(value);

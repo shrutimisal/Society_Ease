@@ -1,359 +1,176 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:razorpay_flutter/razorpay_flutter.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/currency_formatter.dart';
-import '../../../data/models/bill_model.dart';
-import '../../../data/models/receipt_model.dart';
-import '../../../data/society_provider.dart';
+import '../../finance/data/finance_models.dart';
+import '../data/resident_finance_route.dart';
+import '../data/resident_finance_state.dart';
 import 'offline_payment_screen.dart';
-import 'receipt_details_screen.dart';
 
+/// Preserves the original online/offline method selection and opens genuine
+/// Razorpay Checkout only after the backend reserves a Test Mode order.
 class PaymentMethodScreen extends StatefulWidget {
-  final BillModel bill;
-
   const PaymentMethodScreen({super.key, required this.bill});
+
+  final Object bill;
+
+  FinanceBill get financeBill => bill as FinanceBill;
 
   @override
   State<PaymentMethodScreen> createState() => _PaymentMethodScreenState();
 }
 
 class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
-  String _selectedMethod = 'upi'; // 'upi', 'netbanking', 'card', 'offline'
-  bool _isProcessing = false;
+  String _selectedMethod = 'upi';
+  bool _checkingBill = false;
+  late final Razorpay _razorpay;
 
-  void _proceedPayment() {
-    final bill = SocietyProvider.read(context).bills.firstWhere(
-      (item) => item.id == widget.bill.id,
-      orElse: () => widget.bill,
-    );
-    if (bill.status != 'unpaid' && bill.status != 'overdue') {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('This bill is no longer payable.')),
-      );
-      return;
-    }
-
-    if (_selectedMethod == 'offline') {
-      Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => OfflinePaymentScreen(bill: widget.bill),
-        ),
-      );
-      return;
-    }
-
-    _showOnlineGatewaySimulation();
-  }
-
-  void _showOnlineGatewaySimulation() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (bottomContext) {
-        String methodName;
-        IconData methodIcon;
-        switch (_selectedMethod) {
-          case 'upi':
-            methodName = 'UPI / QR Payment';
-            methodIcon = Icons.qr_code_2;
-            break;
-          case 'netbanking':
-            methodName = 'Internet Banking';
-            methodIcon = Icons.account_balance;
-            break;
-          default:
-            methodName = 'Credit / Debit Card';
-            methodIcon = Icons.credit_card;
-        }
-
-        return Container(
-          decoration: const BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: AppColors.blueSoft,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(
-                          methodIcon,
-                          color: AppColors.navy,
-                          size: 22,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        methodName,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.navy,
-                        ),
-                      ),
-                    ],
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.of(bottomContext).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.fieldFill,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Payable Amount:',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                        Text(
-                          AppFormatters.formatCurrency(widget.bill.totalAmount),
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.navy,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Society Account:',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                        const Text(
-                          'Greenfield Heights CHS Ltd.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Demo simulation only. No payment gateway or credentials are used. Choose a result to test the payment workflow; a real gateway can be connected through backend APIs later.',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppColors.textSecondary,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton(
-                onPressed: () {
-                  Navigator.of(bottomContext).pop();
-                  _executeMockPayment(methodName, succeeds: true);
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.blue,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                child: const Text(
-                  'Simulate Successful Payment',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                ),
-              ),
-              TextButton(
-                onPressed: () {
-                  Navigator.of(bottomContext).pop();
-                  _executeMockPayment(methodName, succeeds: false);
-                },
-                child: const Text('Simulate Failed Payment'),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  void _executeMockPayment(String method, {required bool succeeds}) {
-    setState(() => _isProcessing = true);
-
-    Future.delayed(const Duration(milliseconds: 600), () {
-      if (!mounted) return;
-      final repo = SocietyProvider.read(context);
-      if (!succeeds) {
-        setState(() => _isProcessing = false);
-        showDialog<void>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('Payment not completed'),
-            content: const Text(
-              'The demo payment was declined. No bill, payment history or receipt was changed.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Try Again'),
-              ),
-            ],
-          ),
-        );
-        return;
-      }
-      final ref =
-          'SIM-${DateTime.now().year}${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
-
-      try {
-        repo.payBillOnline(
-          billId: widget.bill.id,
-          method: method,
-          transactionRef: ref,
-        );
-      } on StateError catch (error) {
-        setState(() => _isProcessing = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
-        return;
-      }
-
-      setState(() => _isProcessing = false);
-
-      // Find created receipt
-      final receipt = repo.receipts.cast<ReceiptModel?>().firstWhere(
-        (r) => r?.billId == widget.bill.id && r?.receiptType == 'maintenance',
-        orElse: () => null,
-      );
-      final parkingReceipt = repo.receipts.cast<ReceiptModel?>().firstWhere(
-        (r) => r?.billId == widget.bill.id && r?.receiptType == 'parking',
-        orElse: () => null,
-      );
-
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (dialogCtx) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: const Row(
-            children: [
-              Icon(Icons.check_circle, color: AppColors.success, size: 28),
-              SizedBox(width: 10),
-              Text('Payment Successful!'),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Your payment of ${AppFormatters.formatCurrency(widget.bill.totalAmount)} has been cleared.',
-                style: const TextStyle(fontSize: 14, height: 1.4),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Reference ID: $ref',
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.navy,
-                ),
-              ),
-              if (receipt != null) ...[
-                const SizedBox(height: 8),
-                Text('Maintenance receipt: ${receipt.receiptNumber}'),
-              ],
-              if (parkingReceipt != null)
-                Text('Parking receipt: ${parkingReceipt.receiptNumber}'),
-              const SizedBox(height: 8),
-              const Text(
-                'This is a simulated demo payment, not a payment-gateway transaction. Separate receipts are available in your receipt history.',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(dialogCtx).pop();
-                Navigator.of(context).pop();
-              },
-              child: const Text('Back to Bills'),
-            ),
-            if (receipt != null)
-              ElevatedButton(
-                onPressed: () {
-                  Navigator.of(dialogCtx).pop();
-                  Navigator.of(context).pushReplacement(
-                    MaterialPageRoute(
-                      builder: (_) => ReceiptDetailsScreen(receipt: receipt),
-                    ),
-                  );
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.blue,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('View Receipt'),
-              ),
-            if (parkingReceipt != null)
-              TextButton(
-                onPressed: () {
-                  Navigator.of(dialogCtx).pop();
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          ReceiptDetailsScreen(receipt: parkingReceipt),
-                    ),
-                  );
-                },
-                child: const Text('View Parking Receipt'),
-              ),
-          ],
-        ),
-      );
-    });
+  @override
+  void initState() {
+    super.initState();
+    _razorpay = Razorpay()
+      ..on(Razorpay.EVENT_PAYMENT_SUCCESS, _handlePaymentSuccess)
+      ..on(Razorpay.EVENT_PAYMENT_ERROR, _handlePaymentError)
+      ..on(Razorpay.EVENT_EXTERNAL_WALLET, _handleExternalWallet);
   }
 
   @override
-  Widget build(BuildContext context) {
-    final repo = SocietyProvider.of(context);
-    final soc = repo.society;
+  void dispose() {
+    _razorpay.clear();
+    super.dispose();
+  }
 
+  Future<void> _continue() async {
+    if (_selectedMethod != 'offline') {
+      await _startOnlinePayment();
+      return;
+    }
+
+    setState(() => _checkingBill = true);
+    try {
+      final finance = ResidentFinanceProvider.of(context);
+      final bill = await finance.getBill(widget.financeBill.id);
+      if (bill.status != 'unpaid' && bill.status != 'overdue') {
+        throw StateError('This bill is no longer payable.');
+      }
+      final payments = await finance.listBillPayments(bill.id);
+      if (payments.any(
+        (payment) =>
+            payment.status == 'pending_verification' ||
+            payment.status == 'completed' ||
+            payment.status == 'initiated',
+      )) {
+        throw StateError(
+          'This bill already has a payment awaiting review or completion.',
+        );
+      }
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              withResidentFinance(context, OfflinePaymentScreen(bill: bill)),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.toString().replaceFirst('Bad state: ', '')),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _checkingBill = false);
+    }
+  }
+
+  Future<void> _startOnlinePayment() async {
+    if (kIsWeb) {
+      _showMessage(
+        'Razorpay Checkout is available in the Android and iOS app.',
+      );
+      return;
+    }
+    setState(() => _checkingBill = true);
+    try {
+      final finance = ResidentFinanceProvider.of(context);
+      final order = await finance.createRazorpayOrder(widget.financeBill.id);
+      _razorpay.open({
+        'key': order.keyId,
+        'amount': order.amount,
+        'currency': order.currency,
+        'order_id': order.orderId,
+        'name': 'Society Ease',
+        'description': widget.financeBill.billingPeriod,
+        'retry': {'enabled': true},
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _checkingBill = false);
+      _showMessage(_friendlyError(error));
+    }
+  }
+
+  Future<void> _handlePaymentSuccess(PaymentSuccessResponse response) async {
+    final orderId = response.orderId;
+    final paymentId = response.paymentId;
+    final signature = response.signature;
+    if (orderId == null || paymentId == null || signature == null) {
+      if (mounted) {
+        setState(() => _checkingBill = false);
+        _showMessage('Checkout returned incomplete payment details.');
+      }
+      return;
+    }
+    try {
+      final finance = ResidentFinanceProvider.of(context);
+      await finance.verifyRazorpayPayment(
+        orderId: orderId,
+        paymentId: paymentId,
+        signature: signature,
+      );
+      await finance.refresh();
+      if (!mounted) return;
+      setState(() => _checkingBill = false);
+      _showMessage('Payment completed and your bill has been updated.');
+      Navigator.of(context).pop();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _checkingBill = false);
+      _showMessage(_friendlyError(error));
+    }
+  }
+
+  void _handlePaymentError(PaymentFailureResponse response) {
+    if (!mounted) return;
+    setState(() => _checkingBill = false);
+    _showMessage(
+      response.code == Razorpay.PAYMENT_CANCELLED
+          ? 'Payment was cancelled. No bill was marked paid.'
+          : 'Razorpay could not complete the payment. You can retry safely.',
+    );
+  }
+
+  void _handleExternalWallet(ExternalWalletResponse response) {
+    if (!mounted) return;
+    setState(() => _checkingBill = false);
+    _showMessage('External wallet payment was not completed in this checkout.');
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  String _friendlyError(Object error) =>
+      error.toString().replaceFirst('Bad state: ', '');
+
+  @override
+  Widget build(BuildContext context) {
+    final bill = widget.financeBill;
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -368,391 +185,229 @@ class _PaymentMethodScreenState extends State<PaymentMethodScreen> {
           ),
         ),
       ),
-      body: SingleChildScrollView(
+      body: ListView(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Bill Summary Header
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.bill.month,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.navy,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'Due by ${AppFormatters.formatDate(widget.bill.dueDate)}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    AppFormatters.formatCurrency(widget.bill.totalAmount),
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.navy,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
-                children: [
-                  _PaymentSummaryRow(
-                    label: 'Maintenance & society charges',
-                    amount:
-                        widget.bill.totalAmount - widget.bill.parkingCharges,
-                  ),
-                  if (widget.bill.parkingCharges > 0) ...[
-                    const SizedBox(height: 8),
-                    _PaymentSummaryRow(
-                      label: 'Parking maintenance',
-                      amount: widget.bill.parkingCharges,
-                    ),
-                  ],
-                  const Divider(height: 24),
-                  _PaymentSummaryRow(
-                    label: 'Total payable',
-                    amount: widget.bill.totalAmount,
-                    isTotal: true,
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            const Text(
-              'Instant Online Payments',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: AppColors.navy,
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            _MethodOption(
-              id: 'upi',
-              title: 'UPI (Google Pay, PhonePe, Paytm, BHIM)',
-              subtitle: 'Zero transaction charges · Instant receipt',
-              icon: Icons.qr_code_scanner,
-              isSelected: _selectedMethod == 'upi',
-              onSelect: () => setState(() => _selectedMethod = 'upi'),
-            ),
-            const SizedBox(height: 10),
-            _MethodOption(
-              id: 'netbanking',
-              title: 'Net Banking (All Major Indian Banks)',
-              subtitle: 'HDFC, ICICI, SBI, Axis, Kotak, and 50+ banks',
-              icon: Icons.account_balance,
-              isSelected: _selectedMethod == 'netbanking',
-              onSelect: () => setState(() => _selectedMethod = 'netbanking'),
-            ),
-            const SizedBox(height: 10),
-            _MethodOption(
-              id: 'card',
-              title: 'Debit / Credit Card',
-              subtitle: 'Visa, MasterCard, RuPay, Maestro',
-              icon: Icons.credit_card,
-              isSelected: _selectedMethod == 'card',
-              onSelect: () => setState(() => _selectedMethod = 'card'),
-            ),
-
-            const SizedBox(height: 24),
-
-            const Text(
-              'Offline Society Bank Transfer',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: AppColors.navy,
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            _MethodOption(
-              id: 'offline',
-              title: 'Pay Offline & Submit Reference / UTR',
-              subtitle: 'NEFT / RTGS, Cheque drop, Direct UPI transfer or Cash',
-              icon: Icons.assignment_turned_in_outlined,
-              isSelected: _selectedMethod == 'offline',
-              onSelect: () => setState(() => _selectedMethod = 'offline'),
-            ),
-
-            const SizedBox(height: 14),
-
-            // Society Bank Account Info Box
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.blueSoft,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: AppColors.blue.withValues(alpha: 0.3),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(
-                        Icons.account_balance,
-                        size: 18,
-                        color: AppColors.navy,
-                      ),
-                      SizedBox(width: 8),
-                      Text(
-                        'Society Official Bank Details',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.navy,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  _BankInfoLine(label: 'Beneficiary', value: soc.name),
-                  _BankInfoLine(label: 'Bank Name', value: soc.bankName),
-                  _BankInfoLine(
-                    label: 'Account Number',
-                    value: soc.bankAccountNumber,
-                  ),
-                  _BankInfoLine(label: 'IFSC Code', value: soc.ifscCode),
-                  _BankInfoLine(label: 'Society UPI ID', value: soc.upiId),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            ElevatedButton(
-              onPressed: _isProcessing ? null : _proceedPayment,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.blue,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: _isProcessing
-                  ? const SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : Text(
-                      _selectedMethod == 'offline'
-                          ? 'Proceed to Submit Offline Payment Form'
-                          : 'Continue to Pay Online',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MethodOption extends StatelessWidget {
-  final String id;
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final bool isSelected;
-  final VoidCallback onSelect;
-
-  const _MethodOption({
-    required this.id,
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.isSelected,
-    required this.onSelect,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isSelected ? AppColors.navy : AppColors.border,
-          width: isSelected ? 1.6 : 1.0,
-        ),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          onTap: onSelect,
-          borderRadius: BorderRadius.circular(14),
-          child: Padding(
+        children: [
+          Container(
             padding: const EdgeInsets.all(16),
-            child: Row(
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: isSelected ? AppColors.navy : AppColors.blueSoft,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    icon,
-                    size: 20,
-                    color: isSelected ? Colors.white : AppColors.navy,
+                Text(
+                  bill.billingPeriod,
+                  style: const TextStyle(
+                    color: AppColors.navy,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: isSelected
-                              ? FontWeight.w700
-                              : FontWeight.w600,
-                          color: AppColors.navy,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        subtitle,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
+                const SizedBox(height: 4),
+                Text('Bill ${bill.billNumber}'),
+                Text('Due by ${AppFormatters.formatDate(bill.dueDate)}'),
+                const SizedBox(height: 10),
+                Text(
+                  AppFormatters.formatCurrency(bill.totalAmount),
+                  style: const TextStyle(
+                    color: AppColors.navy,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                Icon(
-                  isSelected
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_unchecked,
-                  color: isSelected ? AppColors.navy : AppColors.textSecondary,
-                  size: 20,
-                ),
+                const Divider(height: 24),
+                for (final entry in bill.charges.entries)
+                  _PaymentSummaryRow(
+                    label: _chargeLabel(entry.key),
+                    amount: entry.value,
+                  ),
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PaymentSummaryRow extends StatelessWidget {
-  const _PaymentSummaryRow({
-    required this.label,
-    required this.amount,
-    this.isTotal = false,
-  });
-
-  final String label;
-  final double amount;
-  final bool isTotal;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: isTotal ? 15 : 13,
-            fontWeight: isTotal ? FontWeight.w700 : FontWeight.w400,
-            color: isTotal ? AppColors.navy : AppColors.textSecondary,
-          ),
-        ),
-        Text(
-          AppFormatters.formatCurrency(amount),
-          style: TextStyle(
-            fontSize: isTotal ? 18 : 14,
-            fontWeight: FontWeight.w700,
-            color: AppColors.navy,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _BankInfoLine extends StatelessWidget {
-  final String label;
-  final String value;
-
-  const _BankInfoLine({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            '$label:',
-            style: const TextStyle(
-              fontSize: 12,
-              color: AppColors.textSecondary,
-            ),
-          ),
-          SelectableText(
-            value,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
+          const SizedBox(height: 20),
+          const Text(
+            'Instant Online Payments',
+            style: TextStyle(
               color: AppColors.navy,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
             ),
+          ),
+          const SizedBox(height: 10),
+          _MethodOption(
+            id: 'upi',
+            title: 'UPI (Google Pay, PhonePe, Paytm, BHIM)',
+            subtitle: 'Razorpay Test Mode checkout',
+            icon: Icons.qr_code_scanner,
+            selected: _selectedMethod == 'upi',
+            onSelect: () => setState(() => _selectedMethod = 'upi'),
+          ),
+          const SizedBox(height: 10),
+          _MethodOption(
+            id: 'netbanking',
+            title: 'Net Banking (All Major Indian Banks)',
+            subtitle: 'Razorpay Test Mode checkout',
+            icon: Icons.account_balance,
+            selected: _selectedMethod == 'netbanking',
+            onSelect: () => setState(() => _selectedMethod = 'netbanking'),
+          ),
+          const SizedBox(height: 10),
+          _MethodOption(
+            id: 'card',
+            title: 'Debit / Credit Card',
+            subtitle: 'Razorpay Test Mode checkout',
+            icon: Icons.credit_card,
+            selected: _selectedMethod == 'card',
+            onSelect: () => setState(() => _selectedMethod = 'card'),
+          ),
+          const SizedBox(height: 24),
+          const Text(
+            'Offline Society Payment',
+            style: TextStyle(
+              color: AppColors.navy,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 10),
+          _MethodOption(
+            id: 'offline',
+            title: 'Pay Offline & Submit Reference / UTR',
+            subtitle: 'Bank transfer, cheque, demand draft or cash',
+            icon: Icons.assignment_turned_in_outlined,
+            selected: _selectedMethod == 'offline',
+            onSelect: () => setState(() => _selectedMethod = 'offline'),
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.blueSoft,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.blue.withValues(alpha: .3)),
+            ),
+            child: const Text(
+              'Society bank details are not available through the connected API. Confirm the payment destination with your society before making an offline transfer.',
+              style: TextStyle(color: AppColors.navy, height: 1.4),
+            ),
+          ),
+          const SizedBox(height: 24),
+          FilledButton(
+            onPressed: _checkingBill ? null : _continue,
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.blue,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 16),
+            ),
+            child: _checkingBill
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : Text(
+                    _selectedMethod == 'offline'
+                        ? 'Proceed to Submit Offline Payment Form'
+                        : 'Continue to Pay Online',
+                  ),
           ),
         ],
       ),
     );
   }
 }
+
+class _MethodOption extends StatelessWidget {
+  const _MethodOption({
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final String id;
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onSelect;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onSelect,
+    borderRadius: BorderRadius.circular(12),
+    child: Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: selected ? AppColors.blueSoft : AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: selected ? AppColors.blue : AppColors.border,
+          width: selected ? 1.5 : 1,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: AppColors.navy),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (selected)
+            const Icon(Icons.check_circle, color: AppColors.blue, size: 20),
+        ],
+      ),
+    ),
+  );
+}
+
+class _PaymentSummaryRow extends StatelessWidget {
+  const _PaymentSummaryRow({required this.label, required this.amount});
+
+  final String label;
+  final double amount;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      children: [
+        Expanded(child: Text(label)),
+        Text(AppFormatters.formatCurrency(amount)),
+      ],
+    ),
+  );
+}
+
+String _chargeLabel(String key) => switch (key) {
+  'maintenance' => 'Maintenance',
+  'water' => 'Water',
+  'sinkingFund' => 'Sinking Fund',
+  'repairFund' => 'Repair Fund',
+  'parking' => 'Parking',
+  'other' => 'Other',
+  _ => key,
+};

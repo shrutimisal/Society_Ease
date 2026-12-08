@@ -28,6 +28,19 @@ class FinanceRoleShell extends StatefulWidget {
 class _FinanceRoleShellState extends State<FinanceRoleShell> {
   int _selectedIndex = 0;
   int _refreshKey = 0;
+  bool _paymentSelectionMode = false;
+
+  @override
+  void didUpdateWidget(covariant FinanceRoleShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.membership.id != widget.membership.id ||
+        oldWidget.membership.societyId != widget.membership.societyId ||
+        oldWidget.membership.role != widget.membership.role) {
+      _selectedIndex = 0;
+      _paymentSelectionMode = false;
+      _refreshKey++;
+    }
+  }
 
   bool get _isResident => widget.membership.role == 'resident';
   bool get _isTreasurer => widget.membership.role == 'treasurer';
@@ -61,6 +74,30 @@ class _FinanceRoleShellState extends State<FinanceRoleShell> {
   }
 
   void _refresh() => setState(() => _refreshKey++);
+
+  void _navigateTo(int index) {
+    if (index < 0 || index >= _destinations.length) return;
+    setState(() {
+      _selectedIndex = index;
+      _paymentSelectionMode = false;
+      _refreshKey++;
+    });
+  }
+
+  void _openPaymentSelection() {
+    setState(() {
+      _selectedIndex = 1;
+      _paymentSelectionMode = true;
+      _refreshKey++;
+    });
+  }
+
+  void _onFinanceChanged() {
+    setState(() {
+      _paymentSelectionMode = false;
+      _refreshKey++;
+    });
+  }
 
   Future<void> _signOut() async {
     try {
@@ -121,13 +158,19 @@ class _FinanceRoleShellState extends State<FinanceRoleShell> {
           ),
         ],
       ),
-      body: KeyedSubtree(key: ValueKey(_refreshKey), child: page),
+      body: KeyedSubtree(
+        key: ValueKey(
+          '${widget.membership.id}:${widget.membership.societyId}:${widget.membership.role}:$_refreshKey',
+        ),
+        child: page,
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         onDestinationSelected: (index) {
           setState(() {
             _selectedIndex = index;
+            _paymentSelectionMode = false;
             _refreshKey++;
           });
         },
@@ -148,12 +191,15 @@ class _FinanceRoleShellState extends State<FinanceRoleShell> {
         membership: widget.membership,
         user: widget.user,
         onRefresh: _refresh,
+        onNavigate: _navigateTo,
+        onMakePayment: _openPaymentSelection,
       );
     }
     if (destination == 'Flats') {
       return FlatDirectoryPage(
         repository: repository,
         societyId: widget.membership.societyId,
+        role: role,
         canEditRates: role == 'treasurer' || role == 'secretary',
         onChanged: _refresh,
       );
@@ -162,14 +208,16 @@ class _FinanceRoleShellState extends State<FinanceRoleShell> {
       return FinanceBillingPage(
         repository: repository,
         membership: widget.membership,
-        onChanged: _refresh,
+        onChanged: _onFinanceChanged,
         canGenerateBills: role == 'treasurer',
+        startPayment: _paymentSelectionMode,
       );
     }
     if (destination == 'Verify') {
       return PaymentVerificationPage(
         repository: repository,
         societyId: widget.membership.societyId,
+        role: role,
         onChanged: _refresh,
       );
     }
@@ -177,6 +225,7 @@ class _FinanceRoleShellState extends State<FinanceRoleShell> {
       return MaintenanceConfigurationPage(
         repository: repository,
         societyId: widget.membership.societyId,
+        role: role,
         onChanged: _refresh,
       );
     }

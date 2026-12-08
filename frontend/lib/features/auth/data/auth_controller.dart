@@ -14,6 +14,7 @@ class AuthController extends ChangeNotifier {
   SocietyMembership? _selectedMembership;
   bool _isRestoring = true;
   bool _isSubmitting = false;
+  bool _requiresDashboardRoleSelection = false;
   String? _restoreError;
 
   AuthSession? get session => _session;
@@ -22,6 +23,7 @@ class AuthController extends ChangeNotifier {
   bool get isSubmitting => _isSubmitting;
   String? get restoreError => _restoreError;
   bool get isAuthenticated => _session != null;
+  bool get requiresDashboardRoleSelection => _requiresDashboardRoleSelection;
 
   List<SocietyMembership> get activeMemberships =>
       _session?.memberships
@@ -103,16 +105,30 @@ class AuthController extends ChangeNotifier {
       throw StateError('This membership does not belong to the current user.');
     }
     await _repository.selectMembership(membership.id);
-    _selectedMembership = membership;
+    final savedRole = await _savedRoleFor(membership);
+    if (savedRole != null) {
+      _selectedMembership = membership.withRole(savedRole);
+      _requiresDashboardRoleSelection = false;
+    } else if (membership.dashboardRoles.length > 1) {
+      _selectedMembership = membership;
+      _requiresDashboardRoleSelection = true;
+    } else {
+      final role = membership.dashboardRoles.single;
+      _selectedMembership = membership.withRole(role);
+      _requiresDashboardRoleSelection = false;
+      await _repository.selectDashboard(membership.id, role);
+    }
     notifyListeners();
   }
 
-  void chooseDashboardRole(String role) {
+  Future<void> chooseDashboardRole(String role) async {
     final membership = _selectedMembership;
     if (membership == null || !membership.dashboardRoles.contains(role)) {
       throw StateError('This role is not assigned to the selected membership.');
     }
+    await _repository.selectDashboard(membership.id, role);
     _selectedMembership = membership.withRole(role);
+    _requiresDashboardRoleSelection = false;
     notifyListeners();
   }
 
@@ -124,6 +140,7 @@ class AuthController extends ChangeNotifier {
     } finally {
       _session = null;
       _selectedMembership = null;
+      _requiresDashboardRoleSelection = false;
       _isSubmitting = false;
       notifyListeners();
     }
@@ -131,9 +148,11 @@ class AuthController extends ChangeNotifier {
 
   Future<void> _restoreSelectedMembership() async {
     _selectedMembership = null;
+    _requiresDashboardRoleSelection = false;
     final session = _session;
     if (session == null) {
       _selectedMembership = null;
+      _requiresDashboardRoleSelection = false;
       return;
     }
     final active = session.memberships
@@ -144,14 +163,41 @@ class AuthController extends ChangeNotifier {
     final savedId = await _repository.readSelectedMembershipId();
     for (final membership in active) {
       if (membership.id == savedId) {
-        _selectedMembership = membership;
+        await _selectRestoredRole(membership);
         break;
       }
     }
 
     if (_selectedMembership == null && active.length == 1) {
-      _selectedMembership = active.single;
+      await _selectRestoredRole(active.single);
       await _repository.selectMembership(active.single.id);
     }
+  }
+
+  Future<void> _selectRestoredRole(SocietyMembership membership) async {
+    final savedRole = await _savedRoleFor(membership);
+    if (savedRole != null) {
+      _selectedMembership = membership.withRole(savedRole);
+      _requiresDashboardRoleSelection = false;
+    } else if (membership.dashboardRoles.length > 1) {
+      _selectedMembership = membership;
+      _requiresDashboardRoleSelection = true;
+    } else {
+      final role = membership.dashboardRoles.single;
+      _selectedMembership = membership.withRole(role);
+      _requiresDashboardRoleSelection = false;
+      await _repository.selectDashboard(membership.id, role);
+    }
+  }
+
+  Future<String?> _savedRoleFor(SocietyMembership membership) async {
+    final value = await _repository.readDashboardSelection();
+    if (value == null) return null;
+    final separator = value.lastIndexOf(':');
+    if (separator < 0 || value.substring(0, separator) != membership.id) {
+      return null;
+    }
+    final role = value.substring(separator + 1);
+    return membership.dashboardRoles.contains(role) ? role : null;
   }
 }
