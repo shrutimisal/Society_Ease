@@ -42,6 +42,20 @@ const paymentWebhookEventSchema = new mongoose.Schema(
       enum: ['processing', 'completed', 'failed'],
       default: 'processing',
     },
+    processingStartedAt: {
+      type: Date,
+      default: Date.now,
+    },
+    processingToken: {
+      type: String,
+      default: null,
+      trim: true,
+    },
+    attemptCount: {
+      type: Number,
+      default: 1,
+      min: 1,
+    },
     failureMessage: {
       type: String,
       default: null,
@@ -60,5 +74,6 @@ paymentWebhookEventSchema.index(
   { unique: true, name: 'payment_webhook_event_unique' }
 );
 paymentWebhookEventSchema.index({ status: 1, createdAt: 1 });
+paymentWebhookEventSchema.index({ status: 1, processingStartedAt: 1 });
 
 module.exports = mongoose.model('PaymentWebhookEvent', paymentWebhookEventSchema);

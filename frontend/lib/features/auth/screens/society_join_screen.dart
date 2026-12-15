@@ -34,7 +34,7 @@ class _SocietyJoinScreenState extends State<SocietyJoinScreen> {
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) =>
-              RegistrationScreen(invitationCode: _codeController.text.trim()),
+              RegistrationScreen(activationCode: _codeController.text.trim()),
         ),
       );
     }
@@ -78,7 +78,7 @@ class _SocietyJoinScreenState extends State<SocietyJoinScreen> {
                         ),
                         const SizedBox(height: 8),
                         const Text(
-                          'Enter the one-time invitation code provided privately by your society administrator.',
+                          'Enter the society activation code provided privately by your society administrator.',
                           style: TextStyle(
                             color: AppColors.textSecondary,
                             fontSize: 15,
@@ -88,7 +88,7 @@ class _SocietyJoinScreenState extends State<SocietyJoinScreen> {
                         const SizedBox(height: 28),
                         AuthTextField(
                           controller: _codeController,
-                          label: 'Invitation code',
+                          label: 'Activation code',
                           textInputAction: TextInputAction.done,
                           validator: _required,
                           onFieldSubmitted: (_) => _continue(),
@@ -100,7 +100,7 @@ class _SocietyJoinScreenState extends State<SocietyJoinScreen> {
                         ),
                         const SizedBox(height: 20),
                         const Text(
-                          'Need an invitation code? Contact your society committee.',
+                          'Need the society activation code? Contact your society committee.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: AppColors.textSecondary,

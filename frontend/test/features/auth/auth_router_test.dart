@@ -9,8 +9,12 @@ import 'package:frontend/features/auth/data/auth_controller.dart';
 import 'package:frontend/features/auth/data/auth_provider.dart';
 import 'package:frontend/features/auth/data/auth_repository.dart';
 import 'package:frontend/features/auth/screens/auth_router.dart';
+import 'package:frontend/features/auth/screens/role_selection_screen.dart';
+import 'package:frontend/data/society_provider.dart';
+import 'package:frontend/data/society_repository.dart';
 import 'package:frontend/features/finance/data/finance_provider.dart';
 import 'package:frontend/features/finance/data/finance_repository.dart';
+import 'package:frontend/features/finance/screens/finance_role_shell.dart';
 import 'package:frontend/features/resident/screens/resident_shell.dart';
 import 'package:frontend/features/secretary/screens/secretary_shell.dart';
 import 'package:frontend/features/treasurer/screens/treasurer_shell.dart';
@@ -61,8 +65,12 @@ void main() {
         expect(find.text('TOTAL OUTSTANDING DUES'), findsOneWidget);
         expect(find.textContaining('prototype sample data'), findsNothing);
       } else {
-        expect(find.text('${_title(role)} dashboard selected'), findsOneWidget);
-        expect(find.textContaining('prototype sample data'), findsOneWidget);
+        expect(find.byType(FinanceRoleShell), findsOneWidget);
+        expect(
+          find.text('${_title(role)} overview · Live Society'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('prototype sample data'), findsNothing);
       }
       expect(find.text('Switch dashboard'), findsNothing);
       expect(
@@ -118,8 +126,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('${_title(roles.last)} dashboard').last);
       await tester.pumpAndSettle();
+      expect(find.byType(FinanceRoleShell), findsOneWidget);
       expect(
-        find.text('${_title(roles.last)} dashboard selected'),
+        find.text('${_title(roles.last)} overview · Live Society'),
         findsOneWidget,
       );
       expect(storage.dashboardSelection, 'membership-1:${roles.last}');
@@ -156,6 +165,40 @@ void main() {
     expect(setup.controller.selectedMembership?.role, 'resident');
     expect(setup.controller.requiresDashboardRoleSelection, isFalse);
   });
+
+  testWidgets('demo role selection cannot run inside authenticated navigation', (
+    tester,
+  ) async {
+    final storage = _MemorySessionStorage()..token = null;
+    final setup = await _createRouter(
+      storage,
+      roles: const ['resident'],
+      primary: 'resident',
+    );
+    addTearDown(setup.controller.dispose);
+    addTearDown(setup.client.close);
+
+    await setup.controller.logout();
+    final demoRepository = SocietyRepository();
+    addTearDown(demoRepository.dispose);
+    await tester.pumpWidget(
+      SocietyProvider(
+        repository: demoRepository,
+        child: AuthProvider(
+          controller: setup.controller,
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: const RoleSelectionScreen(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Demo Mode Unavailable'), findsOneWidget);
+    expect(find.text('Select Role (Prototype)'), findsNothing);
+    expect(find.byType(ResidentShell), findsNothing);
+  });
 }
 
 Widget _app(AuthController controller, ApiClient client) =>
@@ -177,15 +220,26 @@ Future<({AuthController controller, ApiClient client})> _createRouter(
     baseUrl: 'https://api.example.test/api/v1',
     client: MockClient((request) async {
       if (request.url.path.endsWith('/dashboard')) {
-        expect(request.url.queryParameters['role'], 'resident');
+        final requestedRole = request.url.queryParameters['role'];
+        expect(
+          ['resident', 'shop_owner', 'treasurer', 'secretary'],
+          contains(requestedRole),
+        );
         return http.Response(
           jsonEncode({
             'success': true,
             'data': {
               'dashboard': {
-                'role': 'resident',
-                'flatId': 'flat-1',
+                'role': requestedRole,
+                if (requestedRole == 'resident') 'flatId': 'flat-1',
                 'flats': {'total': 1},
+                if (requestedRole == 'secretary')
+                  'flatCompliance': {
+                    'billedFlats': 1,
+                    'fullyPaidFlats': 1,
+                    'flatsWithOutstanding': 0,
+                    'overdueFlats': 0,
+                  },
                 'bills': {
                   'count': 0,
                   'billedAmount': 0,

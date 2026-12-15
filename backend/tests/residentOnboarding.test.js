@@ -6,10 +6,12 @@ const {
   validateLoginInput,
 } = require('../src/modules/auth/auth.validation');
 const {
-  generateInvitationCode,
-  hashInvitationCode,
-  invitationCodesMatch,
-} = require('../src/modules/invitations/invitation.utils');
+  ACTIVATION_CODE_PATTERN,
+  normalizeActivationCode,
+  generateActivationCode,
+  hashActivationCode,
+  activationCodesMatch,
+} = require('../src/modules/societies/activationCode.utils');
 const {
   normalizeUsername,
   buildUsernameBase,
@@ -25,10 +27,11 @@ const Society = require('../src/modules/societies/society.model');
 const Flat = require('../src/modules/flats/flat.model');
 const Membership = require('../src/modules/memberships/membership.model');
 const ResidentProfile = require('../src/modules/residentProfiles/residentProfile.model');
-const Invitation = require('../src/modules/invitations/invitation.model');
+const AuditLog = require('../src/modules/audit/auditLog.model');
 const { requirePlatformAdmin } = require('../src/middleware/platformAdmin.middleware');
 const {
   validateImportCsvInput,
+  validateSocietyActivationCodeInput,
 } = require('../src/modules/admin/admin.validation');
 const {
   requireResidentOnboardingEnabled,
@@ -53,38 +56,35 @@ describe('[Unit] First-society resident onboarding', () => {
     );
   });
 
-  test('generates random invitation codes and stores/verifies only their SHA-256 hash', () => {
-    const codes = new Set(Array.from({ length: 100 }, generateInvitationCode));
+  test('generates random society activation codes and verifies only their SHA-256 hash', () => {
+    const codes = new Set(Array.from({ length: 100 }, generateActivationCode));
     assert.strictEqual(codes.size, 100);
     for (const code of codes) {
-      assert.match(code, /^SE-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
-      const hash = hashInvitationCode(code);
+      assert.match(code, ACTIVATION_CODE_PATTERN);
+      assert.strictEqual(normalizeActivationCode(` ${code.toLowerCase()} `), code);
+      const hash = hashActivationCode(code);
       assert.match(hash, /^[a-f0-9]{64}$/);
       assert.notStrictEqual(hash, code);
-      assert.strictEqual(invitationCodesMatch(` ${code.toLowerCase()} `, hash), true);
-      assert.strictEqual(invitationCodesMatch(generateInvitationCode(), hash), false);
+      assert.strictEqual(activationCodesMatch(` ${code.toLowerCase()} `, hash), true);
+      assert.strictEqual(activationCodesMatch(generateActivationCode(), hash), false);
     }
-
-    assert.strictEqual(Invitation.schema.path('codeHash').options.select, false);
-    assert.ok(
-      Invitation.schema.indexes().some(
-        ([fields, options]) => fields.profile === 1 && options.unique
-      )
+    assert.throws(
+      () => require('../src/modules/invitations/invitation.model'),
+      /Cannot find module/
     );
   });
 
-  test('requires an assigned username, valid code and matching passwords', () => {
+  test('requires an assigned username, valid society activation code, and matching passwords', () => {
     assert.deepStrictEqual(
       validateRegisterInput({
         username: 'a-101-abc',
-        invitationCode: 'se-7k9p-x4qm',
+        activationCode: 'se-7k9p-x4qm',
         password: 'StrongPassword1',
         confirmPassword: 'StrongPassword1',
       }),
       {
-        mode: 'resident',
         username: 'A-101-ABC',
-        invitationCode: 'SE-7K9P-X4QM',
+        activationCode: 'SE-7K9P-X4QM',
         password: 'StrongPassword1',
       }
     );
@@ -92,7 +92,7 @@ describe('[Unit] First-society resident onboarding', () => {
       () =>
         validateRegisterInput({
           username: 'A-101-ABC',
-          invitationCode: 'SE-7K9P-X4QM',
+          activationCode: 'SE-7K9P-X4QM',
           password: 'StrongPassword1',
           confirmPassword: 'DifferentPassword1',
         }),
@@ -102,27 +102,27 @@ describe('[Unit] First-society resident onboarding', () => {
       () =>
         validateRegisterInput({
           username: 'A-101-ABC',
-          invitationCode: 'SE-7K9P-X4QM',
+          activationCode: 'SE-7K9P-X4QM',
           societyId: 'client-selected',
           password: 'StrongPassword1',
           confirmPassword: 'StrongPassword1',
         }),
-        /only the assigned username/
+      /cannot specify society/i
     );
     assert.throws(
-        () =>
-          validateRegisterInput({
-            username: 'A-101-ABC',
-            invitationCode: 'SE-7K9P-X4QM',
-            password: 'StrongPassword1',
-            confirmPassword: 'StrongPassword1',
-            roles: ['resident', 'treasurer'],
-          }),
-        /only the assigned username/
+      () =>
+        validateRegisterInput({
+          username: 'A-101-ABC',
+          activationCode: 'SE-7K9P-X4QM',
+          password: 'StrongPassword1',
+          confirmPassword: 'StrongPassword1',
+          roles: ['resident', 'treasurer'],
+        }),
+      /Self-assignment of roles/
     );
   });
 
-  test('accepts username login without an invitation and preserves legacy email login', () => {
+  test('accepts username login without an activation code and preserves legacy email login', () => {
     assert.deepStrictEqual(validateLoginInput({
       username: 'a-101-abc',
       password: 'StrongPassword1',
@@ -465,6 +465,141 @@ describe('[Unit] First-society resident onboarding', () => {
       delete process.env.RESIDENT_ONBOARDING_ENABLED;
     } else {
       process.env.RESIDENT_ONBOARDING_ENABLED = previousValue;
+    }
+  });
+
+  test('validates and updates single society activation code configure, rotate, disable, and re-enable without exposing plaintext or hash', async () => {
+    const initialCode = generateActivationCode();
+    const rotatedCode = generateActivationCode();
+
+    const parsed = validateSocietyActivationCodeInput({
+      activationCode: ` ${initialCode.toLowerCase()} `,
+    });
+    assert.strictEqual(parsed.activationCodeEnabled, true);
+    assert.strictEqual(parsed.activationCodeHash, hashActivationCode(initialCode));
+    assert.strictEqual(parsed.activationCode, undefined);
+
+    assert.deepStrictEqual(
+      validateSocietyActivationCodeInput({ activationCodeEnabled: false }),
+      { activationCodeEnabled: false }
+    );
+    assert.throws(
+      () => validateSocietyActivationCodeInput({}),
+      /Provide activationCode/
+    );
+    assert.throws(
+      () => validateSocietyActivationCodeInput({ activationCode: '' }),
+      /valid society activation code/
+    );
+    assert.throws(
+      () => validateSocietyActivationCodeInput({ activationCodeHash: 'a'.repeat(64) }),
+      /not allowed/
+    );
+
+    const societyId = new mongoose.Types.ObjectId();
+    const actorId = new mongoose.Types.ObjectId();
+    const societyRecord = {
+      _id: societyId,
+      code: 'ABC',
+      activationCodeHash: null,
+      activationCodeEnabled: false,
+      isActive: true,
+      async save() {
+        return this;
+      },
+    };
+    const auditEntries = [];
+
+    mock.method(mongoose, 'startSession', async () => ({
+      async withTransaction(fn) {
+        return fn();
+      },
+      async endSession() {},
+    }));
+    mock.method(Society, 'findOne', () => ({
+      select() {
+        return this;
+      },
+      session() {
+        return Promise.resolve(societyRecord);
+      },
+    }));
+    mock.method(AuditLog, 'create', async (entries) => {
+      for (const entry of entries) {
+        const doc = new AuditLog(entry);
+        await doc.validate();
+        auditEntries.push(entry);
+      }
+      return entries;
+    });
+
+    try {
+      await assert.rejects(
+        () =>
+          adminService.updateSocietyActivationCode({
+            societyId: String(societyId),
+            actorId: String(actorId),
+            input: validateSocietyActivationCodeInput({
+              activationCodeEnabled: true,
+            }),
+          }),
+        /activationCode must be provided/
+      );
+
+      const configured = await adminService.updateSocietyActivationCode({
+        societyId: String(societyId),
+        actorId: String(actorId),
+        input: validateSocietyActivationCodeInput({
+          activationCode: initialCode,
+        }),
+      });
+      assert.deepStrictEqual(configured, {
+        societyId: String(societyId),
+        code: 'ABC',
+        activationCodeConfigured: true,
+        activationCodeEnabled: true,
+      });
+      assert.strictEqual(
+        activationCodesMatch(initialCode, societyRecord.activationCodeHash),
+        true
+      );
+
+      const rotated = await adminService.updateSocietyActivationCode({
+        societyId: String(societyId),
+        actorId: String(actorId),
+        input: validateSocietyActivationCodeInput({
+          activationCode: rotatedCode,
+        }),
+      });
+      assert.strictEqual(rotated.activationCodeConfigured, true);
+      assert.strictEqual(rotated.activationCodeEnabled, true);
+      assert.strictEqual(
+        activationCodesMatch(initialCode, societyRecord.activationCodeHash),
+        false
+      );
+      assert.strictEqual(
+        activationCodesMatch(rotatedCode, societyRecord.activationCodeHash),
+        true
+      );
+      assert.strictEqual(auditEntries[1].metadata.activationCodeRotated, true);
+
+      const disabled = await adminService.updateSocietyActivationCode({
+        societyId: String(societyId),
+        actorId: String(actorId),
+        input: validateSocietyActivationCodeInput({
+          activationCodeEnabled: false,
+        }),
+      });
+      assert.strictEqual(disabled.activationCodeConfigured, true);
+      assert.strictEqual(disabled.activationCodeEnabled, false);
+      assert.strictEqual(societyRecord.activationCodeEnabled, false);
+
+      const serialized = JSON.stringify({ configured, rotated, disabled, auditEntries });
+      assert.strictEqual(serialized.includes(initialCode), false);
+      assert.strictEqual(serialized.includes(rotatedCode), false);
+      assert.strictEqual(serialized.includes(societyRecord.activationCodeHash), false);
+    } finally {
+      mock.restoreAll();
     }
   });
 });

@@ -42,30 +42,58 @@ class FinanceRepository {
     return FinanceFlat.fromJson(_object(_data(response)['flat']));
   }
 
-  Future<FinanceFlat> updateFlatChargeOverrides(
-    String societyId,
-    String flatId, {
+  Future<List<FinanceShop>> listShops(
+    String societyId, {
     required String role,
-    double? maintenanceRateOverride,
-    double? parkingChargeOverride,
-    bool clearMaintenanceOverride = false,
-    bool clearParkingOverride = false,
+    bool? isActive,
   }) async {
-    final response = await _apiClient.patch(
-      ApiEndpoints.flatChargeOverrides(societyId, flatId),
-      body: {
-        if (maintenanceRateOverride != null || clearMaintenanceOverride)
-          'maintenanceRateOverride': clearMaintenanceOverride
-              ? null
-              : maintenanceRateOverride,
-        if (parkingChargeOverride != null || clearParkingOverride)
-          'parkingChargeOverride': clearParkingOverride
-              ? null
-              : parkingChargeOverride,
+    final response = await _apiClient.get(
+      ApiEndpoints.shops(societyId),
+      queryParameters: {
+        'role': role,
+        if (isActive != null) 'isActive': '$isActive',
       },
+    );
+    return _list(_data(response)['shops'], FinanceShop.fromJson);
+  }
+
+  Future<FinanceShop> getShop(
+    String societyId,
+    String shopId, {
+    required String role,
+  }) async {
+    final response = await _apiClient.get(
+      ApiEndpoints.shop(societyId, shopId),
       queryParameters: {'role': role},
     );
-    return FinanceFlat.fromJson(_object(_data(response)['flat']));
+    return FinanceShop.fromJson(_object(_data(response)['shop']));
+  }
+
+  Future<FinanceShop> createShop(
+    String societyId,
+    Map<String, Object?> payload, {
+    required String role,
+  }) async {
+    final response = await _apiClient.post(
+      ApiEndpoints.shops(societyId),
+      body: payload,
+      queryParameters: {'role': role},
+    );
+    return FinanceShop.fromJson(_object(_data(response)['shop']));
+  }
+
+  Future<FinanceShop> updateShop(
+    String societyId,
+    String shopId,
+    Map<String, Object?> updates, {
+    required String role,
+  }) async {
+    final response = await _apiClient.patch(
+      ApiEndpoints.shop(societyId, shopId),
+      body: updates,
+      queryParameters: {'role': role},
+    );
+    return FinanceShop.fromJson(_object(_data(response)['shop']));
   }
 
   Future<MaintenanceConfig> getMaintenanceConfig(
@@ -96,6 +124,34 @@ class FinanceRepository {
     );
   }
 
+  Future<ShopMaintenanceConfig> getShopMaintenanceConfig(
+    String societyId, {
+    required String role,
+  }) async {
+    final response = await _apiClient.get(
+      ApiEndpoints.shopMaintenanceConfig(societyId),
+      queryParameters: {'role': role},
+    );
+    return ShopMaintenanceConfig.fromJson(
+      _object(_data(response)['shopMaintenanceConfig']),
+    );
+  }
+
+  Future<ShopMaintenanceConfig> updateShopMaintenanceConfig(
+    String societyId,
+    Map<String, Object?> updates, {
+    required String role,
+  }) async {
+    final response = await _apiClient.patch(
+      ApiEndpoints.shopMaintenanceConfig(societyId),
+      body: updates,
+      queryParameters: {'role': role},
+    );
+    return ShopMaintenanceConfig.fromJson(
+      _object(_data(response)['shopMaintenanceConfig']),
+    );
+  }
+
   Future<List<FinanceBill>> generateBills(
     String societyId, {
     required String role,
@@ -110,10 +166,26 @@ class FinanceRepository {
     return _list(_data(response)['bills'], FinanceBill.fromJson);
   }
 
+  Future<List<FinanceBill>> generateShopBills(
+    String societyId, {
+    required String role,
+    required int billingMonth,
+    required int billingYear,
+  }) async {
+    final response = await _apiClient.post(
+      ApiEndpoints.shopBillsGenerate(societyId),
+      body: {'billingMonth': billingMonth, 'billingYear': billingYear},
+      queryParameters: {'role': role},
+    );
+    return _list(_data(response)['bills'], FinanceBill.fromJson);
+  }
+
   Future<FinancePage<FinanceBill>> listBills(
     String societyId, {
     required String role,
     String? flatId,
+    String? shopId,
+    String? unitType,
     String? status,
     int page = 1,
     int limit = 100,
@@ -122,6 +194,8 @@ class FinanceRepository {
       ApiEndpoints.bills(societyId),
       queryParameters: {
         'flatId': ?flatId,
+        'shopId': ?shopId,
+        'unitType': ?unitType,
         'status': ?status,
         'page': '$page',
         'limit': '$limit',
@@ -151,6 +225,8 @@ class FinanceRepository {
     String societyId, {
     required String role,
     String? flatId,
+    String? shopId,
+    String? unitType,
     String? billId,
     String? status,
     int page = 1,
@@ -160,6 +236,8 @@ class FinanceRepository {
       ApiEndpoints.payments(societyId),
       queryParameters: {
         'flatId': ?flatId,
+        'shopId': ?shopId,
+        'unitType': ?unitType,
         'billId': ?billId,
         'status': ?status,
         'page': '$page',
@@ -257,6 +335,8 @@ class FinanceRepository {
     String societyId, {
     required String role,
     String? flatId,
+    String? shopId,
+    String? unitType,
     String? chargeType,
     int page = 1,
     int limit = 100,
@@ -265,6 +345,8 @@ class FinanceRepository {
       ApiEndpoints.receipts(societyId),
       queryParameters: {
         'flatId': ?flatId,
+        'shopId': ?shopId,
+        'unitType': ?unitType,
         'chargeType': ?chargeType,
         'page': '$page',
         'limit': '$limit',

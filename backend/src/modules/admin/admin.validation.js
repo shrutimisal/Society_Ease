@@ -1,6 +1,11 @@
 const mongoose = require('mongoose');
 const AppError = require('../../utils/appError');
 const { USERNAME_REGEX } = require('../auth/auth.validation');
+const {
+  ACTIVATION_CODE_PATTERN,
+  normalizeActivationCode,
+  hashActivationCode,
+} = require('../societies/activationCode.utils');
 
 const ensurePlainObject = (body) => {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -17,6 +22,76 @@ const requiredString = (value, label, maxLength) => {
     throw new AppError(`${label} is required and must be at most ${maxLength} characters`, 400);
   }
   return value.trim();
+};
+
+const parseActivationCodeFields = (body, { allowEmptyCode = false } = {}) => {
+  if (
+    body.activationCodeEnabled !== undefined &&
+    typeof body.activationCodeEnabled !== 'boolean'
+  ) {
+    throw new AppError('activationCodeEnabled must be a boolean', 400);
+  }
+
+  const hasCode =
+    body.activationCode !== undefined &&
+    body.activationCode !== null &&
+    body.activationCode !== '';
+
+  if (body.activationCode !== undefined && !hasCode && !allowEmptyCode) {
+    throw new AppError('A valid society activation code is required', 400);
+  }
+
+  if (hasCode) {
+    const normalizedCode = normalizeActivationCode(body.activationCode);
+    if (!ACTIVATION_CODE_PATTERN.test(normalizedCode)) {
+      throw new AppError('A valid society activation code is required', 400);
+    }
+    return {
+      activationCodeHash: hashActivationCode(normalizedCode),
+      activationCodeEnabled:
+        body.activationCodeEnabled === undefined
+          ? true
+          : body.activationCodeEnabled,
+    };
+  }
+
+  if (allowEmptyCode) {
+    if (body.activationCodeEnabled === true) {
+      throw new AppError(
+        'activationCode must be provided before enabling society activation',
+        400
+      );
+    }
+    return {
+      activationCodeHash: null,
+      activationCodeEnabled: false,
+    };
+  }
+
+  return {
+    ...(body.activationCodeEnabled !== undefined
+      ? { activationCodeEnabled: body.activationCodeEnabled }
+      : {}),
+  };
+};
+
+const validateSocietyActivationCodeInput = (body) => {
+  ensurePlainObject(body);
+  const allowedFields = new Set(['activationCode', 'activationCodeEnabled']);
+  const unknownField = Object.keys(body).find((field) => !allowedFields.has(field));
+  if (unknownField) {
+    throw new AppError(`Field "${unknownField}" is not allowed`, 400);
+  }
+  if (
+    body.activationCode === undefined &&
+    body.activationCodeEnabled === undefined
+  ) {
+    throw new AppError(
+      'Provide activationCode and/or activationCodeEnabled',
+      400
+    );
+  }
+  return parseActivationCodeFields(body, { allowEmptyCode: false });
 };
 
 const validateCreateSocietyInput = (body) => {
@@ -54,6 +129,7 @@ const validateCreateSocietyInput = (body) => {
       body.registrationNumber === undefined || body.registrationNumber === ''
         ? null
         : requiredString(body.registrationNumber, 'Registration number', 100),
+    ...parseActivationCodeFields(body, { allowEmptyCode: true }),
   };
 };
 
@@ -109,11 +185,89 @@ const validateUsernameInput = (body) => {
   return username;
 };
 
+const validateShopInput = (body) => {
+  ensurePlainObject(body);
+  const allowed = new Set([
+    'shopNumber',
+    'shopName',
+    'isActive',
+    'existingUsername',
+    'ownerName',
+    'contactEmail',
+    'contactPhone',
+    'assignedMembershipRole',
+  ]);
+  const unknown = Object.keys(body).find((key) => !allowed.has(key));
+  if (unknown) {
+    throw new AppError(`Field "${unknown}" is not allowed`, 400);
+  }
+  const shopNumber = requiredString(body.shopNumber, 'Shop number', 30);
+  const shopName = requiredString(body.shopName, 'Shop name', 100);
+  const result = {
+    shopNumber,
+    shopName,
+    isActive: body.isActive === undefined ? true : Boolean(body.isActive),
+  };
+
+  if (body.existingUsername !== undefined && body.existingUsername !== null) {
+    const existingUsername =
+      typeof body.existingUsername === 'string'
+        ? body.existingUsername.trim().toUpperCase()
+        : '';
+    if (!USERNAME_REGEX.test(existingUsername)) {
+      throw new AppError('A valid existingUsername is required', 400);
+    }
+    result.existingUsername = existingUsername;
+  }
+
+  if (body.ownerName !== undefined && body.ownerName !== null) {
+    result.ownerName = requiredString(body.ownerName, 'Owner name', 100);
+  }
+
+  if (body.contactEmail !== undefined && body.contactEmail !== null) {
+    if (
+      typeof body.contactEmail !== 'string' ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.contactEmail.trim())
+    ) {
+      throw new AppError('contactEmail is invalid', 400);
+    }
+    result.contactEmail = body.contactEmail.trim().toLowerCase();
+  }
+
+  if (body.contactPhone !== undefined && body.contactPhone !== null) {
+    if (
+      typeof body.contactPhone !== 'string' ||
+      !/^[+\d\s()-]{7,20}$/.test(body.contactPhone.trim())
+    ) {
+      throw new AppError('contactPhone is invalid', 400);
+    }
+    result.contactPhone = body.contactPhone.trim();
+  }
+
+  if (body.assignedMembershipRole !== undefined) {
+    if (
+      !['shop_owner', 'treasurer', 'secretary'].includes(
+        body.assignedMembershipRole
+      )
+    ) {
+      throw new AppError(
+        'assignedMembershipRole must be shop_owner, treasurer, or secretary',
+        400
+      );
+    }
+    result.assignedMembershipRole = body.assignedMembershipRole;
+  }
+
+  return result;
+};
+
 module.exports = {
   validateCreateSocietyInput,
+  validateSocietyActivationCodeInput,
   validateSocietyId,
   validateProfileId,
   validateCsvInput,
   validateImportCsvInput,
   validateUsernameInput,
+  validateShopInput,
 };

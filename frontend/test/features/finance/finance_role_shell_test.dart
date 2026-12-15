@@ -13,6 +13,7 @@ import 'package:frontend/features/auth/data/auth_repository.dart';
 import 'package:frontend/features/auth/screens/auth_router.dart';
 import 'package:frontend/features/finance/data/finance_provider.dart';
 import 'package:frontend/features/finance/data/finance_repository.dart';
+import 'package:frontend/features/finance/screens/finance_operations_pages.dart';
 import 'package:frontend/features/finance/screens/finance_role_shell.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -119,9 +120,12 @@ void main() {
       expect(controller.requiresDashboardRoleSelection, isTrue);
 
       await tester.pumpWidget(
-        AuthProvider(
-          controller: controller,
-          child: MaterialApp(theme: AppTheme.light, home: const AuthRouter()),
+        FinanceRepositoryProvider(
+          repository: FinanceRepository(apiClient: apiClient),
+          child: AuthProvider(
+            controller: controller,
+            child: MaterialApp(theme: AppTheme.light, home: const AuthRouter()),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -130,9 +134,13 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('dashboard-role-treasurer')));
       await tester.pumpAndSettle();
-      expect(find.text('Treasurer dashboard selected'), findsOneWidget);
-      expect(requestedRoles, isEmpty);
-      expect(find.textContaining('prototype sample data'), findsOneWidget);
+      expect(find.byType(FinanceRoleShell), findsOneWidget);
+      expect(
+        find.text('Treasurer overview · Society Ease Demo'),
+        findsOneWidget,
+      );
+      expect(requestedRoles, ['treasurer']);
+      expect(find.textContaining('prototype sample data'), findsNothing);
     },
   );
 
@@ -205,6 +213,112 @@ void main() {
       }
     }
   });
+
+  testWidgets(
+    'flat directory omits override buttons and rate config supports fixed and BHK methods',
+    (tester) async {
+      final apiClient = ApiClient(
+        sessionStorage: _MemorySessionStorage(),
+        baseUrl: 'https://api.example.test/api/v1',
+        client: MockClient((request) async {
+          final path = request.url.path;
+          if (path.endsWith('/flats')) {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'flats': [
+                    {
+                      'id': 'flat-1',
+                      'societyId': 'society-1',
+                      'wing': 'A',
+                      'flatNumber': '101',
+                      'flatType': '2BHK',
+                      'areaSqFt': 800,
+                      'parkingNumber': 'P-A-101',
+                    },
+                  ],
+                },
+              }),
+              200,
+            );
+          }
+          if (path.endsWith('/maintenance-config')) {
+            if (request.method == 'PATCH') {
+              final body = jsonDecode(request.body) as Map<String, dynamic>;
+              expect(body['maintenanceMethod'], 'fixed_per_flat');
+              expect(body['fixedMonthlyAmount'], 3000);
+              expect(body.containsKey('maintenancePerSqFt'), isFalse);
+              expect(body.containsKey('waterPerSqFt'), isFalse);
+              expect(body.containsKey('sinkingFundPerSqFt'), isFalse);
+              expect(body.containsKey('repairFundPerSqFt'), isFalse);
+              expect(body.containsKey('otherPerFlat'), isFalse);
+            }
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'data': {
+                  'maintenanceConfig': {
+                    'maintenanceMethod': 'fixed_per_flat',
+                    'fixedMonthlyAmount': 3000,
+                    'parkingPerSlot': 500,
+                    'dueDay': 10,
+                  },
+                },
+              }),
+              200,
+            );
+          }
+          throw StateError('Unexpected API request: $path');
+        }),
+      );
+      addTearDown(apiClient.close);
+      final repository = FinanceRepository(apiClient: apiClient);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: FlatDirectoryPage(
+              repository: repository,
+              societyId: 'society-1',
+              role: 'treasurer',
+              canEditRates: true,
+              onChanged: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('A-101'), findsOneWidget);
+      expect(find.text('Edit flat rates'), findsNothing);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: MaintenanceConfigurationPage(
+              repository: repository,
+              societyId: 'society-1',
+              role: 'treasurer',
+              onChanged: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Fixed per flat'), findsOneWidget);
+      expect(find.text('By BHK'), findsOneWidget);
+      expect(find.text('Maintenance per sq.ft.'), findsNothing);
+      expect(find.text('Water per sq.ft.'), findsNothing);
+
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Society rates saved.'), findsOneWidget);
+    },
+  );
 }
 
 http.Response _dashboardResponse(String role) {
@@ -326,12 +440,9 @@ http.Response _dashboardResponse(String role) {
         },
         _ when path.endsWith('/maintenance-config') => {
           'maintenanceConfig': {
-            'maintenancePerSqFt': 2.5,
+            'maintenanceMethod': 'fixed_per_flat',
+            'fixedMonthlyAmount': 2500,
             'parkingPerSlot': 500,
-            'waterPerSqFt': 0,
-            'sinkingFundPerSqFt': 0,
-            'repairFundPerSqFt': 0,
-            'otherPerFlat': 0,
             'dueDay': 10,
           },
         },

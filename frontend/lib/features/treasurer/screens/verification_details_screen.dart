@@ -6,7 +6,7 @@ import '../../../data/models/bill_model.dart';
 import '../../../data/models/payment_model.dart';
 import '../../../data/models/receipt_model.dart';
 import '../../../data/society_provider.dart';
-import '../../resident/screens/receipt_details_screen.dart';
+import '../../prototype/resident/screens/demo_receipt_details_screen.dart';
 import '../../shared/widgets/status_badge.dart';
 
 class VerificationDetailsScreen extends StatelessWidget {
@@ -377,7 +377,7 @@ class VerificationDetailsScreen extends StatelessWidget {
                 onPressed: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => ReceiptDetailsScreen(receipt: receipt!),
+                      builder: (_) => DemoReceiptDetailsScreen(receipt: receipt!),
                     ),
                   );
                 },

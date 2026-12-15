@@ -15,13 +15,15 @@ require('dotenv').config();
 const mongoose = require('mongoose');
 const connectDB = require('../src/config/database');
 const ResidentProfile = require('../src/modules/residentProfiles/residentProfile.model');
-const Invitation = require('../src/modules/invitations/invitation.model');
 const Society = require('../src/modules/societies/society.model');
 const User = require('../src/modules/users/user.model');
 const Flat = require('../src/modules/flats/flat.model');
+const Shop = require('../src/modules/shops/shop.model');
+const ShopProfile = require('../src/modules/shops/shopProfile.model');
 const Membership = require('../src/modules/memberships/membership.model');
 const Bill = require('../src/modules/bills/bill.model');
 const Payment = require('../src/modules/payments/payment.model');
+const PaymentWebhookEvent = require('../src/modules/payments/paymentWebhookEvent.model');
 const Receipt = require('../src/modules/receipts/receipt.model');
 const AuditLog = require('../src/modules/audit/auditLog.model');
 const {
@@ -37,11 +39,13 @@ const MODELS = [
   Society,
   User,
   Flat,
+  Shop,
   Membership,
   ResidentProfile,
-  Invitation,
+  ShopProfile,
   Bill,
   Payment,
+  PaymentWebhookEvent,
   Receipt,
   AuditLog,
 ];
@@ -51,6 +55,19 @@ const shouldInit = process.argv.includes('--init');
 const schemaIndex = ([key, options = {}]) => ({ key, ...options });
 
 const isUnique = (index) => index.unique === true;
+
+const isConflictingUniqueSubset = (expectedIndex, liveIndex) => {
+  if (!isUnique(expectedIndex) || !isUnique(liveIndex)) return false;
+  const expectedKey = expectedIndex.key || {};
+  const liveKey = liveIndex.key || {};
+  const expectedFields = Object.keys(expectedKey);
+  const liveFields = Object.keys(liveKey);
+  return (
+    liveFields.length > 0 &&
+    liveFields.length < expectedFields.length &&
+    liveFields.every((field) => expectedKey[field] === liveKey[field])
+  );
+};
 
 const auditModel = async (Model, { existingCollectionNames }) => {
   const collectionName = Model.collection.collectionName;
@@ -64,6 +81,7 @@ const auditModel = async (Model, { existingCollectionNames }) => {
       expected,
       missing: expected,
       optionMismatches: [],
+      conflictingUniqueIndexes: [],
       extra: [],
       duplicatePreflight: [],
     };
@@ -105,6 +123,17 @@ const auditModel = async (Model, { existingCollectionNames }) => {
   const extra = liveIndexes.filter(
     (live) => live.name !== '_id_' && !matchedLiveNames.has(live.name)
   );
+  const conflictingUniqueIndexes = [];
+  for (const live of extra) {
+    for (const expectedIndex of expected) {
+      if (isConflictingUniqueSubset(expectedIndex, live)) {
+        conflictingUniqueIndexes.push({
+          index: live,
+          conflictsWith: expectedIndex,
+        });
+      }
+    }
+  }
   const duplicatePreflight = [];
   for (const index of [...missing, ...optionMismatches.map((item) => item.expected)]) {
     if (!isUnique(index)) continue;
@@ -122,6 +151,7 @@ const auditModel = async (Model, { existingCollectionNames }) => {
     expected,
     missing,
     optionMismatches,
+    conflictingUniqueIndexes,
     extra,
     duplicatePreflight,
   };
@@ -149,6 +179,14 @@ const printReport = (report) => {
       }))
     )}`
   );
+  console.log(
+    `  Conflicting unique indexes: ${JSON.stringify(
+      (report.conflictingUniqueIndexes || []).map(({ index, conflictsWith }) => ({
+        index: describeIndex(index),
+        conflictsWith: describeIndex(conflictsWith),
+      }))
+    )}`
+  );
   console.log(`  Extra live indexes (preserved): ${JSON.stringify(report.extra.map(describeIndex))}`);
   console.log(
     `  Unique-index duplicate preflight: ${JSON.stringify(
@@ -162,15 +200,20 @@ const printReport = (report) => {
   );
 };
 
-const collectBlockers = (reports) => {
+const collectBlockers = (reports, { allowMissingCollections = false } = {}) => {
   const blockers = [];
   for (const report of reports) {
-    if (report.collectionMissing) {
+    if (report.collectionMissing && !allowMissingCollections) {
       blockers.push(`${report.Model.modelName}: collection is missing`);
     }
     for (const mismatch of report.optionMismatches) {
       blockers.push(
         `${report.Model.modelName}: incompatible index options for ${JSON.stringify(mismatch.expected.key)}`
+      );
+    }
+    for (const conflict of report.conflictingUniqueIndexes || []) {
+      blockers.push(
+        `${report.Model.modelName}: conflicting unique index ${conflict.index.name || JSON.stringify(conflict.index.key)} blocks ${conflict.conflictsWith.name || JSON.stringify(conflict.conflictsWith.key)}`
       );
     }
     for (const preflight of report.duplicatePreflight) {
@@ -212,7 +255,9 @@ const run = async () => {
     }
     reports.forEach(printReport);
 
-    const blockers = collectBlockers(reports);
+    const blockers = collectBlockers(reports, {
+      allowMissingCollections: shouldInit,
+    });
     if (blockers.length > 0) {
       console.error(`\nMigration blocked; no indexes were created:\n- ${blockers.join('\n- ')}`);
       process.exitCode = 2;

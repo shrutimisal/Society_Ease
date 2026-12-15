@@ -16,6 +16,12 @@ class SocietyProvider extends InheritedNotifier<SocietyRepository> {
     return provider!.notifier!;
   }
 
+  static SocietyRepository? maybeOf(BuildContext context) {
+    final provider =
+        context.dependOnInheritedWidgetOfExactType<SocietyProvider>();
+    return provider?.notifier;
+  }
+
   static SocietyRepository read(BuildContext context) {
     final element =
         context.getElementForInheritedWidgetOfExactType<SocietyProvider>();

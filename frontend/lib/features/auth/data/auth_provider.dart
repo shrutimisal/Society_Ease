@@ -14,4 +14,9 @@ class AuthProvider extends InheritedNotifier<AuthController> {
     assert(provider != null, 'No AuthProvider found in context');
     return provider!.notifier!;
   }
+
+  static AuthController? maybeOf(BuildContext context) {
+    final provider = context.dependOnInheritedWidgetOfExactType<AuthProvider>();
+    return provider?.notifier;
+  }
 }

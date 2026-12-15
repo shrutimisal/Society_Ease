@@ -7,19 +7,20 @@ const dotenv = require('dotenv');
 const mongoose = require('mongoose');
 
 const backendDir = path.resolve(__dirname, '..');
-dotenv.config({ path: path.join(backendDir, '.env'), quiet: true });
-dotenv.config({ path: path.join(backendDir, '.env.test'), override: true, quiet: true });
 
 const connectDB = require('../src/config/database');
 const Society = require('../src/modules/societies/society.model');
 const Flat = require('../src/modules/flats/flat.model');
+const Shop = require('../src/modules/shops/shop.model');
 const User = require('../src/modules/users/user.model');
 const Membership = require('../src/modules/memberships/membership.model');
 const ResidentProfile = require('../src/modules/residentProfiles/residentProfile.model');
+const ShopProfile = require('../src/modules/shops/shopProfile.model');
 const Bill = require('../src/modules/bills/bill.model');
 const Payment = require('../src/modules/payments/payment.model');
 const Receipt = require('../src/modules/receipts/receipt.model');
 const AuditLog = require('../src/modules/audit/auditLog.model');
+const { sameIndexDefinition } = require('./indexAuditUtils');
 const { hashPassword, verifyPassword } = require('../src/utils/password');
 const { validateLoginInput } = require('../src/modules/auth/auth.validation');
 const { validateRegisterInput } = require('../src/modules/auth/auth.validation');
@@ -27,11 +28,34 @@ const { normalizeMembershipRoles } = require('../src/modules/memberships/members
 const { calculateBillCharges } = require('../src/modules/finance/finance.service');
 const { toMaintenanceConfigDTO } = require('../src/modules/finance/finance.dto');
 const {
-  generateInvitationCode,
-  hashInvitationCode,
-  invitationCodesMatch,
-} = require('../src/modules/invitations/invitation.utils');
+  generateActivationCode,
+  hashActivationCode,
+  activationCodesMatch,
+} = require('../src/modules/societies/activationCode.utils');
 
+const APPROVED_TARGET_DB_NAME = 'test1';
+const FORBIDDEN_DB_NAMES = Object.freeze(['test', 'production']);
+const SEED_MODELS = Object.freeze([
+  Society,
+  User,
+  Flat,
+  Shop,
+  Membership,
+  ResidentProfile,
+  ShopProfile,
+  Bill,
+  Payment,
+  Receipt,
+  AuditLog,
+]);
+const PRESERVED_CALLER_ENV_KEYS = Object.freeze([
+  'NODE_ENV',
+  'MONGODB_URI',
+  'MONGODB_DB_NAME',
+  'MONGODB_TARGET_ENV',
+  'MONGODB_AUTO_INDEX',
+  'RESIDENT_ONBOARDING_ENABLED',
+]);
 const SOCIETY_CODE = 'SEDMO';
 const SOCIETY_NAME = 'Society Ease Demo';
 const BILLING_MONTH = 11;
@@ -129,6 +153,7 @@ const buildSociety = (activationCodeHash = null) => new Society({
   _id: societyId,
   name: SOCIETY_NAME,
   code: SOCIETY_CODE,
+  registrationNumber: null,
   address: '12 Palm Grove Road, Demo Layout',
   city: 'Pune',
   state: 'Maharashtra',
@@ -136,6 +161,7 @@ const buildSociety = (activationCodeHash = null) => new Society({
   totalWings: 1,
   wings: ['A'],
   totalFlats: flatSpecs.length,
+  totalShops: 0,
   maintenanceConfig: demoConfig,
   activationCodeHash,
   activationCodeEnabled: Boolean(activationCodeHash),
@@ -186,6 +212,17 @@ const buildMemberships = () => accountSpecs.filter((account) => account.role ===
   return membership;
 });
 
+const expectedReceiptSpecs = () =>
+  paymentSpecs
+    .filter((item) => item.status === 'completed')
+    .flatMap((item) => {
+      const flat = flatSpecs.find((entry) => entry.flatNumber === item.flatNumber);
+      return [
+        { key: item.key, chargeType: 'maintenance' },
+        ...(flat?.parkingNumber ? [{ key: item.key, chargeType: 'parking' }] : []),
+      ];
+    });
+
 const buildBills = (flats) => {
   const now = new Date('2026-12-06T00:00:00.000Z');
   const dueDate = dueDateForCycle();
@@ -196,7 +233,9 @@ const buildBills = (flats) => {
     return new Bill({
       _id: billIds.get(flat.flatNumber),
       society: societyId,
+      unitType: 'flat',
       flat: flat._id,
+      shop: null,
       billingMonth: BILLING_MONTH,
       billingYear: BILLING_YEAR,
       billNumber: `BILL-${BILLING_YEAR}${String(BILLING_MONTH).padStart(2, '0')}-${flatLabel}`,
@@ -252,18 +291,23 @@ const buildPlan = async ({ hashPasswords = false, activationCodeHash = null } = 
 const buildActivatedPaymentPlan = async () => {
   const [profiles, bills] = await Promise.all([
     ResidentProfile.find({ society: societyId }).select('_id flat username user status'),
-    Bill.find({ society: societyId, billingMonth: BILLING_MONTH, billingYear: BILLING_YEAR }),
+    Bill.find({ society: societyId, unitType: 'flat', billingMonth: BILLING_MONTH, billingYear: BILLING_YEAR }),
   ]);
   const profileByFlat = new Map(profiles.map((profile) => [String(profile.flat), profile]));
   const billByFlat = new Map(bills.map((bill) => [String(bill.flat), bill]));
   const treasurerProfile = profiles.find((profile) => profile.username === 'SEDMO-A102');
-  if (!treasurerProfile?.user || profiles.length !== flatSpecs.length || bills.length !== flatSpecs.length || bills.some((bill) => bill.status !== 'overdue')) {
+  if (
+    !treasurerProfile?.user ||
+    treasurerProfile.status !== 'active' ||
+    profiles.length !== flatSpecs.length ||
+    bills.length !== flatSpecs.length ||
+    bills.some((bill) => bill.status !== 'overdue')
+  ) {
     throw new Error('All 12 residents must finish activation before demo payments can be seeded.');
   }
-  const receiptIds = paymentSpecs.filter((item) => item.status === 'completed').flatMap((item) => [
-    asId('receipt', `${item.key}-maintenance`),
-    ...(item.flatNumber === '104' ? [asId('receipt', `${item.key}-parking`)] : []),
-  ]);
+  const receiptIds = expectedReceiptSpecs().map((entry) =>
+    asId('receipt', `${entry.key}-${entry.chargeType}`)
+  );
   if (
     await Payment.exists({ _id: { $in: [...paymentIds.values()] } }) ||
     await Receipt.exists({ _id: { $in: receiptIds } })
@@ -281,7 +325,9 @@ const buildActivatedPaymentPlan = async () => {
     const payment = new Payment({
       _id: paymentIds.get(spec.key),
       society: societyId,
+      unitType: 'flat',
       flat: bill.flat,
+      shop: null,
       bill: bill._id,
       payer: profile.user,
       paymentMethod: 'offline',
@@ -311,7 +357,9 @@ const buildActivatedPaymentPlan = async () => {
       receipts.push(new Receipt({
         _id: asId('receipt', key),
         society: societyId,
+        unitType: 'flat',
         flat: bill.flat,
+        shop: null,
         bill: bill._id,
         payment: payment._id,
         chargeType: charge.chargeType,
@@ -349,18 +397,35 @@ const isCompleteExistingSeed = async (plan) => {
     throw new Error(`Refusing to continue: society code ${SOCIETY_CODE} or proposed Society ID already belongs to different or incomplete data.`);
   }
 
-  const [adminUser, adminMembership, flats, profiles, bills, paymentCount, receiptCount, memberships] = await Promise.all([
+  const [adminUser, adminMembership, flats, profiles, bills, paymentCount, receiptCount, memberships, shopCount, shopProfileCount] = await Promise.all([
     User.findById(ids.users[0]).select('_id username isActive'),
-    Membership.findOne({ society: societyId, _id: ids.memberships[0] }).select('_id user role status'),
+    Membership.findOne({ society: societyId, _id: ids.memberships[0] }).select('_id user flat shops role roles status'),
     Flat.find({ society: societyId }).select('_id'),
     ResidentProfile.find({ society: societyId }).select('_id flat username user status'),
-    Bill.find({ society: societyId }).select('_id billingMonth billingYear status'),
+    Bill.find({ society: societyId }).select('_id unitType billingMonth billingYear status'),
     Payment.countDocuments({ society: societyId }),
     Receipt.countDocuments({ society: societyId }),
-    Membership.find({ society: societyId }).select('_id user flat role status'),
+    Membership.find({ society: societyId }).select('_id user flat shops role roles status'),
+    Shop.countDocuments({ society: societyId }),
+    ShopProfile.countDocuments({ society: societyId }),
   ]);
-  if (!adminUser || adminUser.username !== 'SEDMO-ADMIN' || !adminUser.isActive || !adminMembership || String(adminMembership.user) !== String(adminUser._id) || adminMembership.role !== 'admin' || adminMembership.status !== 'active') {
+  const adminRoles = Array.isArray(adminMembership?.roles) ? adminMembership.roles : [];
+  if (
+    !adminUser ||
+    adminUser.username !== 'SEDMO-ADMIN' ||
+    !adminUser.isActive ||
+    !adminMembership ||
+    String(adminMembership.user) !== String(adminUser._id) ||
+    adminMembership.role !== 'admin' ||
+    !adminRoles.includes('admin') ||
+    adminMembership.status !== 'active' ||
+    adminMembership.flat != null ||
+    (Array.isArray(adminMembership.shops) && adminMembership.shops.length > 0)
+  ) {
     throw new Error(`Refusing to continue: ${SOCIETY_CODE} administrator records do not match the seed.`);
+  }
+  if (shopCount > 0 || shopProfileCount > 0) {
+    throw new Error(`Refusing to continue: ${SOCIETY_CODE} contains unexpected shop or shop-profile records.`);
   }
   if (flats.length !== flatSpecs.length || profiles.length !== flatSpecs.length || bills.length !== flatSpecs.length) {
     throw new Error(`Refusing to continue: ${SOCIETY_CODE} has unexpected flats, resident profiles or bills.`);
@@ -368,7 +433,16 @@ const isCompleteExistingSeed = async (plan) => {
   const expectedProfileById = new Map(flatSpecs.map((flat) => [String(profileIds.get(flat.flatNumber)), flat]));
   const expectedFlatIds = new Set(flatSpecs.map((flat) => String(flatIds.get(flat.flatNumber))));
   const expectedBillIds = new Set(flatSpecs.map((flat) => String(billIds.get(flat.flatNumber))));
-  if (flats.some((flat) => !expectedFlatIds.has(String(flat._id))) || bills.some((bill) => !expectedBillIds.has(String(bill._id)) || bill.billingMonth !== BILLING_MONTH || bill.billingYear !== BILLING_YEAR)) {
+  if (
+    flats.some((flat) => !expectedFlatIds.has(String(flat._id))) ||
+    bills.some(
+      (bill) =>
+        !expectedBillIds.has(String(bill._id)) ||
+        (bill.unitType && bill.unitType !== 'flat') ||
+        bill.billingMonth !== BILLING_MONTH ||
+        bill.billingYear !== BILLING_YEAR
+    )
+  ) {
     throw new Error(`Refusing to continue: ${SOCIETY_CODE} flat or bill IDs do not match the planned seed.`);
   }
   let activatedResidents = 0;
@@ -389,7 +463,7 @@ const isCompleteExistingSeed = async (plan) => {
   const activatedProfiles = profiles.filter((profile) => profile.user);
   const [residentUsers, residentMemberships] = await Promise.all([
     User.find({ _id: { $in: activatedProfiles.map((profile) => profile.user) } }).select('_id username isActive'),
-    Membership.find({ society: societyId, user: { $in: activatedProfiles.map((profile) => profile.user) } }).select('user flat role status'),
+    Membership.find({ society: societyId, user: { $in: activatedProfiles.map((profile) => profile.user) } }).select('user flat shops role roles status'),
   ]);
   const usersById = new Map(residentUsers.map((user) => [String(user._id), user]));
   const membershipsById = new Map(residentMemberships.map((membership) => [String(membership.user), membership]));
@@ -397,7 +471,19 @@ const isCompleteExistingSeed = async (plan) => {
     const user = usersById.get(String(profile.user));
     const membership = membershipsById.get(String(profile.user));
     const expectedRole = expectedProfileById.get(String(profile._id)).role;
-    if (!user || !user.isActive || user.username !== profile.username || !membership || membership.status !== 'active' || membership.role !== expectedRole || String(membership.flat) !== String(profile.flat)) {
+    const expectedRoles = normalizeMembershipRoles(expectedRole, [expectedRole]);
+    const membershipRoles = Array.isArray(membership?.roles) ? membership.roles : [];
+    const hasExpectedRoles = expectedRoles.every((roleName) => membershipRoles.includes(roleName));
+    if (
+      !user ||
+      !user.isActive ||
+      user.username !== profile.username ||
+      !membership ||
+      membership.status !== 'active' ||
+      membership.role !== expectedRole ||
+      !hasExpectedRoles ||
+      String(membership.flat) !== String(profile.flat)
+    ) {
       throw new Error(`Refusing to continue: activated account ${profile.username} or its membership does not match the seed.`);
     }
   }
@@ -405,15 +491,19 @@ const isCompleteExistingSeed = async (plan) => {
     throw new Error(`Refusing to continue: activated resident users or memberships are incomplete for ${SOCIETY_CODE}.`);
   }
   const expectedPaymentIds = [...paymentIds.values()];
-  const expectedReceiptIds = paymentSpecs.filter((item) => item.status === 'completed').flatMap((item) => [
-    asId('receipt', `${item.key}-maintenance`),
-    ...(item.flatNumber === '104' ? [asId('receipt', `${item.key}-parking`)] : []),
-  ]);
+  const expectedReceipts = expectedReceiptSpecs();
+  const expectedReceiptIds = expectedReceipts.map((entry) =>
+    asId('receipt', `${entry.key}-${entry.chargeType}`)
+  );
   const [knownPayments, knownReceipts] = await Promise.all([
     Payment.countDocuments({ society: societyId, _id: { $in: expectedPaymentIds } }),
     Receipt.countDocuments({ society: societyId, _id: { $in: expectedReceiptIds } }),
   ]);
-  const paymentStageSeeded = paymentCount === paymentSpecs.length && receiptCount === 3 && knownPayments === paymentSpecs.length && knownReceipts === 3;
+  const paymentStageSeeded =
+    paymentCount === paymentSpecs.length &&
+    receiptCount === expectedReceipts.length &&
+    knownPayments === paymentSpecs.length &&
+    knownReceipts === expectedReceipts.length;
   const paymentStageEmpty = paymentCount === 0 && receiptCount === 0;
   if (!paymentStageSeeded && !paymentStageEmpty) {
     throw new Error(`Refusing to continue: ${SOCIETY_CODE} has partial or unexpected payment/receipt demo records.`);
@@ -450,7 +540,16 @@ const ensureIdsUnused = async (plan) => {
   if (await Bill.exists({ society: societyId, billingMonth: BILLING_MONTH, billingYear: BILLING_YEAR })) {
     throw new Error('Refusing to continue: a bill already exists for the proposed society and sample month.');
   }
-  if (await Flat.exists({ society: societyId }) || await Membership.exists({ society: societyId }) || await ResidentProfile.exists({ society: societyId }) || await Payment.exists({ society: societyId }) || await Receipt.exists({ society: societyId })) {
+  if (
+    await Flat.exists({ society: societyId }) ||
+    await Shop.exists({ society: societyId }) ||
+    await Membership.exists({ society: societyId }) ||
+    await ResidentProfile.exists({ society: societyId }) ||
+    await ShopProfile.exists({ society: societyId }) ||
+    await Payment.exists({ society: societyId }) ||
+    await Receipt.exists({ society: societyId }) ||
+    await AuditLog.exists({ society: societyId })
+  ) {
     throw new Error('Refusing to continue: related records already exist for the proposed Society ID.');
   }
 };
@@ -508,8 +607,8 @@ const saveAll = async (plan) => withSessionTransaction(async (session) => {
 const savePayments = async (plan) => withSessionTransaction(async (session) => {
   const treasurer = await Membership.findOne({
     society: societyId,
-    role: 'treasurer',
     status: 'active',
+    $or: [{ role: 'treasurer' }, { roles: 'treasurer' }],
   }).select('user').session(session);
   if (!treasurer) throw new Error('An active demo treasurer is required to seed completed payment examples.');
 
@@ -527,7 +626,7 @@ const savePayments = async (plan) => withSessionTransaction(async (session) => {
     }
 
     if (finalStatus === 'completed') {
-      const bill = await Bill.findOne({ society: societyId, _id: payment.bill }).session(session);
+      const bill = await Bill.findOne({ society: societyId, unitType: 'flat', _id: payment.bill }).session(session);
       if (!bill || bill.status !== 'overdue') {
         throw new Error(`Bill for ${item.flatNumber} is missing or has changed; payment stage aborted.`);
       }
@@ -546,11 +645,130 @@ const savePayments = async (plan) => withSessionTransaction(async (session) => {
   for (const doc of plan.receipts) await createFresh(Receipt, doc, session);
 });
 
-const ensureSafeEnvironment = () => {
-  if (process.env.NODE_ENV !== 'test' || process.env.MONGODB_DB_NAME !== 'test' || process.env.MONGODB_TARGET_ENV !== 'development' || process.env.MONGODB_AUTO_INDEX !== 'false') {
-    throw new Error('This script only runs with backend/.env.test settings: NODE_ENV=test, MONGODB_DB_NAME=test, MONGODB_TARGET_ENV=development, MONGODB_AUTO_INDEX=false.');
+const loadCliEnvironment = ({
+  env = process.env,
+  backendPath = backendDir,
+  dotenvApi = dotenv,
+} = {}) => {
+  const explicitValues = Object.fromEntries(
+    PRESERVED_CALLER_ENV_KEYS
+      .filter((key) => env[key] !== undefined)
+      .map((key) => [key, env[key]])
+  );
+  const baseOptions = env === process.env ? {} : { processEnv: env };
+  dotenvApi.config({
+    ...baseOptions,
+    path: path.join(backendPath, '.env'),
+    quiet: true,
+  });
+  dotenvApi.config({
+    ...baseOptions,
+    path: path.join(backendPath, '.env.test'),
+    override: true,
+    quiet: true,
+  });
+  for (const [key, value] of Object.entries(explicitValues)) {
+    env[key] = value;
   }
-  if (!process.env.MONGODB_URI) throw new Error('MONGODB_URI must be available from the existing backend/.env.');
+  return env;
+};
+
+const databaseNameFromUri = (uri) => {
+  try {
+    return decodeURIComponent(new URL(uri).pathname.replace(/^\/+/, ''));
+  } catch {
+    return null;
+  }
+};
+
+const ensureSafeEnvironment = (env = process.env) => {
+  if (env.NODE_ENV !== 'test') {
+    throw new Error(
+      'Refusing to run: NODE_ENV must be "test" for isolated demo seeding.'
+    );
+  }
+  if (env.MONGODB_TARGET_ENV !== 'development') {
+    throw new Error(
+      'Refusing to run: MONGODB_TARGET_ENV must be "development".'
+    );
+  }
+  if (env.MONGODB_AUTO_INDEX !== 'false') {
+    throw new Error(
+      'Refusing to run: MONGODB_AUTO_INDEX must be "false".'
+    );
+  }
+  if (env.MONGODB_DB_NAME !== APPROVED_TARGET_DB_NAME) {
+    throw new Error(
+      `Refusing to run against database "${env.MONGODB_DB_NAME || '(unset)'}": demo seeder only targets MONGODB_DB_NAME=${APPROVED_TARGET_DB_NAME} and will never fall back to test.`
+    );
+  }
+  if (!env.MONGODB_URI || !String(env.MONGODB_URI).trim()) {
+    throw new Error('MONGODB_URI must be configured in the environment.');
+  }
+  const uriDatabase = databaseNameFromUri(env.MONGODB_URI);
+  if (uriDatabase === null) {
+    throw new Error('MONGODB_URI is invalid.');
+  }
+  if (uriDatabase && uriDatabase !== APPROVED_TARGET_DB_NAME) {
+    throw new Error(
+      `Refusing to run: MONGODB_URI targets database "${uriDatabase}", but only empty database path or "${APPROVED_TARGET_DB_NAME}" is allowed.`
+    );
+  }
+};
+
+const assertConnectedDatabase = (connection) => {
+  const dbName = connection?.db?.databaseName || connection?.name || null;
+  if (dbName !== APPROVED_TARGET_DB_NAME) {
+    throw new Error(
+      `Refusing to continue: connected database is "${dbName || '(unknown)'}", expected "${APPROVED_TARGET_DB_NAME}".`
+    );
+  }
+};
+
+const inspectDatabaseIndexes = async (db, models = SEED_MODELS) => {
+  if (!db || typeof db.listCollections !== 'function') {
+    return {
+      inspected: false,
+      ready: false,
+      missingCollections: [],
+      missingIndexes: [],
+    };
+  }
+  const collections = await db.listCollections().toArray();
+  const existing = new Set(collections.map((entry) => entry.name));
+  const missingCollections = [];
+  const missingIndexes = [];
+
+  for (const Model of models) {
+    const collectionName = Model.collection.collectionName;
+    const expected = Model.schema
+      .indexes()
+      .map(([key, options = {}]) => ({ key, ...options }));
+    if (!existing.has(collectionName)) {
+      missingCollections.push(collectionName);
+      missingIndexes.push(
+        ...expected.map(
+          (index) => `${collectionName}:${index.name || JSON.stringify(index.key)}`
+        )
+      );
+      continue;
+    }
+    const liveIndexes = await Model.collection.indexes();
+    for (const expectedIndex of expected) {
+      if (!liveIndexes.some((live) => sameIndexDefinition(expectedIndex, live))) {
+        missingIndexes.push(
+          `${collectionName}:${expectedIndex.name || JSON.stringify(expectedIndex.key)}`
+        );
+      }
+    }
+  }
+
+  return {
+    inspected: true,
+    ready: missingCollections.length === 0 && missingIndexes.length === 0,
+    missingCollections,
+    missingIndexes,
+  };
 };
 
 const parseArgs = (args) => {
@@ -569,33 +787,47 @@ const parseArgs = (args) => {
     }
   }
   if (options['--dry-run'] && options['--execute']) throw new Error('Choose either --dry-run or --execute.');
-  if (options['--execute'] && (options['--confirm-code'] !== SOCIETY_CODE || options['--confirm-database'] !== 'test')) {
-    throw new Error(`Actual execution requires --confirm-code ${SOCIETY_CODE} --confirm-database test.`);
+  if (options['--execute'] && (options['--confirm-code'] !== SOCIETY_CODE || options['--confirm-database'] !== APPROVED_TARGET_DB_NAME)) {
+    throw new Error(`Actual execution requires --confirm-code ${SOCIETY_CODE} --confirm-database ${APPROVED_TARGET_DB_NAME}.`);
   }
   if (!options['--execute'] && (options['--confirm-code'] || options['--confirm-database'])) throw new Error('Confirmation flags are accepted only with --execute.');
   return { execute: options['--execute'] === true };
 };
 
-const printPlan = (plan, status) => {
+const printPlan = (plan, status, output = console.log) => {
   const adminAccount = accountSpecs.find((account) => account.role === 'admin');
-  const bills = plan.bills.map((bill) => ({
-    id: String(bill._id),
-    flat: flatSpecs.find((flat) => String(flatIds.get(flat.flatNumber)) === String(bill.flat)).flatNumber,
-    billNumber: bill.billNumber,
-    status: plan.payments.some((payment) => payment.flatNumber === flatSpecs.find((flat) => String(flatIds.get(flat.flatNumber)) === String(bill.flat))?.flatNumber && payment.status === 'completed')
-      ? 'paid'
-      : bill.status,
-    maintenance: bill.chargeBreakdown.maintenance,
-    parking: bill.chargeBreakdown.parking,
-    totalAmount: bill.totalAmount,
-    dueDate: bill.dueDate.toISOString(),
-  }));
+  const flatNumberById = new Map(flatSpecs.map((flat) => [String(flatIds.get(flat.flatNumber)), flat.flatNumber]));
+  const bills = plan.bills.map((bill) => {
+    const flatNumber = flatNumberById.get(String(bill.flat));
+    const isCompleted =
+      status.paymentStageSeeded
+        ? paymentSpecs.some((payment) => payment.flatNumber === flatNumber && payment.status === 'completed')
+        : plan.payments.some((payment) => payment.flatNumber === flatNumber && payment.status === 'completed');
+    return {
+      id: String(bill._id),
+      unitType: bill.unitType,
+      flat: flatNumber,
+      billNumber: bill.billNumber,
+      status: isCompleted ? 'paid' : bill.status,
+      maintenance: bill.chargeBreakdown.maintenance,
+      parking: bill.chargeBreakdown.parking,
+      totalAmount: bill.totalAmount,
+      dueDate: bill.dueDate.toISOString(),
+    };
+  });
   const ids = plannedIdSets(plan);
-  console.log(JSON.stringify({
+  output(JSON.stringify({
     mode: status.paymentStage
       ? status.execute ? 'payment-stage-execute' : 'payment-stage-dry-run-no-writes'
       : status.alreadySeeded ? 'already-seeded-no-op' : status.execute ? 'execute' : 'dry-run-no-writes',
-    database: process.env.MONGODB_DB_NAME,
+    database: status.databaseName || process.env.MONGODB_DB_NAME,
+    indexes: status.indexStatus?.inspected
+      ? {
+          ready: status.indexStatus.ready,
+          missingCollections: status.indexStatus.missingCollections,
+          missingIndexes: status.indexStatus.missingIndexes,
+        }
+      : undefined,
     society: {
       name: SOCIETY_NAME,
       code: SOCIETY_CODE,
@@ -610,7 +842,7 @@ const printPlan = (plan, status) => {
       billId: String(billIds.get(flatNumber)),
       wing, flatNumber, floor, flatType, parkingNumber: parkingNumber || 'none', areaSqFt,
       residentRole: role,
-      profileStatus: status.profileStates?.find((entry) => entry.username === `SEDMO-${flat.wing}${flat.flatNumber}`)?.status || 'eligible',
+      profileStatus: status.profileStates?.find((entry) => entry.username === `${SOCIETY_CODE}-${wing}${flatNumber}`)?.status || 'eligible',
     })),
     users: [{
       id: ids.users[0],
@@ -625,12 +857,12 @@ const printPlan = (plan, status) => {
       activationCode: status.execute && status.activationCode ? 'Printed once in the top-level activationCode field.' : 'Generated only during successful execution; not shown in dry-run.',
       activationCodeVisibleInThisRun: Boolean(status.execute && status.activationCode),
       residents: flatSpecs.map((flat) => ({
-        username: `SEDMO-${flat.wing}${flat.flatNumber}`,
+        username: `${SOCIETY_CODE}-${flat.wing}${flat.flatNumber}`,
         assignedRole: flat.role,
         profileId: String(profileIds.get(flat.flatNumber)),
       })),
       instructions: 'Each resident enters their unique username and the shared activation code in the existing resident registration flow, then chooses a password.',
-      registrationEnabled: process.env.RESIDENT_ONBOARDING_ENABLED === 'true',
+      registrationEnabled: (status.env || process.env).RESIDENT_ONBOARDING_ENABLED === 'true',
     },
     billingCycle: { month: BILLING_MONTH, year: BILLING_YEAR, bills },
     paymentsAndReceipts: plan.payments.length
@@ -638,6 +870,7 @@ const printPlan = (plan, status) => {
           createdInThisStage: true,
           payments: plan.payments.map((item) => ({
             id: String(item.doc._id),
+            unitType: item.doc.unitType,
             flat: item.flatNumber,
             status: item.status,
             amount: item.doc.amount,
@@ -645,20 +878,28 @@ const printPlan = (plan, status) => {
           })),
           receipts: plan.receipts.map((receipt) => ({
             id: String(receipt._id),
+            unitType: receipt.unitType,
             receiptNumber: receipt.receiptNumber,
             chargeType: receipt.chargeType,
             amountReceived: receipt.amountReceived,
           })),
         }
-      : {
-          createdInThisStage: false,
-          reason: 'These rows require the resident User IDs created by activation. Rerun the seed after all 12 residents activate to create the payment and receipt examples.',
-          examplesToCreateAfterActivation: paymentSpecs.map((payment) => ({
-            flat: payment.flatNumber,
-            status: payment.status,
-            offlineMode: payment.offlineMode,
-          })),
-        },
+      : status.paymentStageSeeded
+        ? {
+            alreadySeeded: true,
+            createdInThisStage: false,
+            existingPayments: paymentSpecs.length,
+            existingReceipts: expectedReceiptSpecs().length,
+          }
+        : {
+            createdInThisStage: false,
+            reason: 'These rows require the resident User IDs created by activation. Rerun the seed after all 12 residents activate to create the payment and receipt examples.',
+            examplesToCreateAfterActivation: paymentSpecs.map((payment) => ({
+              flat: payment.flatNumber,
+              status: payment.status,
+              offlineMode: payment.offlineMode,
+            })),
+          },
     recordCounts: {
       societies: 1, flats: plan.flats.length, users: plan.users.length,
       memberships: plan.memberships.length, residentProfiles: plan.profiles.length,
@@ -670,32 +911,58 @@ const printPlan = (plan, status) => {
   }, null, 2));
 };
 
-const run = async (argv = process.argv.slice(2)) => {
+const run = async (
+  argv = process.argv.slice(2),
+  {
+    env = process.env,
+    connect = connectDB,
+    disconnect = () => mongoose.disconnect(),
+    getConnection = () => mongoose.connection,
+    output = (message) => console.log(message),
+    saveStage1 = saveAll,
+    saveStage2 = savePayments,
+    preflightCheck = preflight,
+    paymentPlanBuilder = buildActivatedPaymentPlan,
+  } = {}
+) => {
   const { execute } = parseArgs(argv);
-  ensureSafeEnvironment();
-  if (execute && process.env.RESIDENT_ONBOARDING_ENABLED !== 'true') {
-    throw new Error('Resident onboarding is disabled in the test environment; enable it through the existing approved configuration before seeding activation-ready profiles.');
+  ensureSafeEnvironment(env);
+  if (execute && env.RESIDENT_ONBOARDING_ENABLED !== 'true') {
+    throw new Error(
+      `Resident onboarding is disabled in the ${APPROVED_TARGET_DB_NAME} environment; enable RESIDENT_ONBOARDING_ENABLED=true before seeding activation-ready profiles.`
+    );
   }
-  await connectDB({ exitOnFailure: false, autoIndex: false, autoCreate: false });
+  await connect({ exitOnFailure: false, autoIndex: false, autoCreate: false });
   try {
+    const connection = getConnection();
+    assertConnectedDatabase(connection);
+    const indexStatus = await inspectDatabaseIndexes(connection?.db);
+    if (execute && indexStatus.inspected && !indexStatus.ready) {
+      const missingSummary = indexStatus.missingCollections.length
+        ? `missing collections: ${indexStatus.missingCollections.join(', ')}`
+        : `missing indexes: ${indexStatus.missingIndexes.join(', ')}`;
+      throw new Error(
+        `Target database "${APPROVED_TARGET_DB_NAME}" is not initialized (${missingSummary}). Initialize collections and indexes first with: MONGODB_DB_NAME=${APPROVED_TARGET_DB_NAME} npm run db:init-indexes`
+      );
+    }
     const credentialHash = await hashPassword(DEMO_PASSWORD);
     const admin = accountSpecs.find((account) => account.role === 'admin');
     const login = validateLoginInput({ username: admin.username, password: DEMO_PASSWORD });
     if (login.username !== admin.username || !await verifyPassword(DEMO_PASSWORD, credentialHash)) {
       throw new Error('Demo administrator credentials did not pass the existing login validation and password verification.');
     }
-    const activationHashForValidation = hashInvitationCode(VALIDATION_ONLY_ACTIVATION_CODE);
+    const activationHashForValidation = hashActivationCode(VALIDATION_ONLY_ACTIVATION_CODE);
     const activationChecks = flatSpecs.map((flat) => {
       const username = `SEDMO-${flat.wing}${flat.flatNumber}`;
       const registration = validateRegisterInput({
         username,
-        invitationCode: VALIDATION_ONLY_ACTIVATION_CODE,
+        activationCode: VALIDATION_ONLY_ACTIVATION_CODE,
         password: DEMO_PASSWORD,
         confirmPassword: DEMO_PASSWORD,
       });
       if (
         registration.username !== username ||
-        !invitationCodesMatch(VALIDATION_ONLY_ACTIVATION_CODE, activationHashForValidation)
+        !activationCodesMatch(VALIDATION_ONLY_ACTIVATION_CODE, activationHashForValidation)
       ) {
         throw new Error(`Resident activation validation failed for ${username}.`);
       }
@@ -705,55 +972,95 @@ const run = async (argv = process.argv.slice(2)) => {
       throw new Error('Not all resident usernames passed the existing activation validation.');
     }
     let plan = await buildPlan({ activationCodeHash: activationHashForValidation });
-    const status = await preflight(plan);
+    const status = await preflightCheck(plan);
+    const baseContext = {
+      ...status,
+      databaseName: env.MONGODB_DB_NAME,
+      indexStatus,
+      env,
+    };
     if (status.alreadySeeded) {
       if (status.paymentStageSeeded) {
-        printPlan(plan, { ...status, execute: false });
+        printPlan(plan, { ...baseContext, execute: false }, output);
         return;
       }
       if (status.activatedResidents !== flatSpecs.length) {
-        printPlan(plan, { ...status, execute: false });
+        printPlan(plan, { ...baseContext, execute: false }, output);
         return;
       }
-      const paymentPlan = await buildActivatedPaymentPlan();
+      const paymentPlan = await paymentPlanBuilder();
       plan = { ...plan, ...paymentPlan };
-      const paymentStage = { ...status, paymentStage: true };
+      const paymentStage = { ...baseContext, paymentStage: true };
       if (!execute) {
-        printPlan(plan, { ...paymentStage, execute: false });
+        printPlan(plan, { ...paymentStage, execute: false }, output);
         return;
       }
-      await savePayments(paymentPlan);
-      printPlan(plan, { ...paymentStage, execute: true });
+      await saveStage2(paymentPlan);
+      printPlan(plan, { ...paymentStage, execute: true }, output);
       return;
     }
     if (!execute) {
-      printPlan(plan, { ...status, execute: false });
+      printPlan(plan, { ...baseContext, execute: false }, output);
       return;
     }
     // Generate only after dry-run/preflight and retain the code across any
     // transaction callback retries. Only the hash enters the Society document.
-    const activationCode = generateInvitationCode();
+    const activationCode = generateActivationCode();
     plan = await buildPlan({
       hashPasswords: true,
-      activationCodeHash: hashInvitationCode(activationCode),
+      activationCodeHash: hashActivationCode(activationCode),
     });
     if (!plan.users.every((user) => user.passwordHash && user.passwordHash !== 'dry-run-only-placeholder-hash')) {
       throw new Error('Demo administrator password hashing failed.');
     }
-    await saveAll(plan);
-    printPlan(plan, { alreadySeeded: false, execute: true, activationCode });
+    await saveStage1(plan);
+    printPlan(
+      plan,
+      { ...baseContext, alreadySeeded: false, execute: true, activationCode },
+      output
+    );
   } finally {
-    await mongoose.disconnect();
+    await disconnect();
   }
 };
 
 if (require.main === module) {
+  loadCliEnvironment();
   run().catch((error) => {
     const uri = process.env.MONGODB_URI;
-    const safeMessage = String(error.message || error).replace(uri || '\u0000', '[configured MongoDB URI]');
+    const safeMessage = String(error.message || error)
+      .replace(uri || '\u0000', '[configured MongoDB URI]')
+      .replace(/mongodb(?:\+srv)?:\/\/[^\s]+/gi, '[configured MongoDB URI]')
+      .replace(/SE-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}/gi, '[redacted activation code]');
     console.error(`Demo seed stopped safely: ${safeMessage}`);
     process.exitCode = 1;
   });
 }
 
-module.exports = { buildPlan, parseArgs, run };
+module.exports = {
+  APPROVED_TARGET_DB_NAME,
+  FORBIDDEN_DB_NAMES,
+  SEED_MODELS,
+  SOCIETY_CODE,
+  SOCIETY_NAME,
+  BILLING_MONTH,
+  BILLING_YEAR,
+  demoConfig,
+  flatSpecs,
+  paymentSpecs,
+  expectedReceiptSpecs,
+  loadCliEnvironment,
+  ensureSafeEnvironment,
+  assertConnectedDatabase,
+  inspectDatabaseIndexes,
+  buildPlan,
+  buildActivatedPaymentPlan,
+  saveAll,
+  savePayments,
+  preflight,
+  isCompleteExistingSeed,
+  ensureIdsUnused,
+  parseArgs,
+  printPlan,
+  run,
+};

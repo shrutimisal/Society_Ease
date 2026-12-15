@@ -48,11 +48,6 @@ void main() {
       'gracePeriodDays': 5,
       'dueDay': 10,
       'parkingPerSlot': 500,
-      'maintenancePerSqFt': 0,
-      'waterPerSqFt': 0,
-      'sinkingFundPerSqFt': 0,
-      'repairFundPerSqFt': 0,
-      'otherPerFlat': 0,
     });
 
     expect(config.maintenanceMethod, 'by_bhk');
@@ -65,7 +60,7 @@ void main() {
     expect(config.parkingPerSlot, 500);
   });
 
-  test('previews fixed and BHK rates without applying legacy area rates', () {
+  test('previews fixed and BHK rates without legacy area or flat override rules', () {
     const flat = FinanceFlat(
       id: 'flat-1',
       societyId: 'society-1',
@@ -73,7 +68,6 @@ void main() {
       flatNumber: '101',
       areaSqFt: 800,
       flatType: '2BHK',
-      maintenanceRateOverride: 99,
     );
     final bhkConfig = MaintenanceConfig.fromJson({
       'maintenanceMethod': 'by_bhk',
@@ -83,11 +77,6 @@ void main() {
       'paymentCycle': 'monthly',
       'dueDay': 10,
       'parkingPerSlot': 500,
-      'maintenancePerSqFt': 0,
-      'waterPerSqFt': 0,
-      'sinkingFundPerSqFt': 0,
-      'repairFundPerSqFt': 0,
-      'otherPerFlat': 0,
     });
     final fixedConfig = MaintenanceConfig.fromJson({
       'maintenanceMethod': 'fixed_per_flat',
@@ -95,11 +84,6 @@ void main() {
       'paymentCycle': 'monthly',
       'dueDay': 10,
       'parkingPerSlot': 500,
-      'maintenancePerSqFt': 99,
-      'waterPerSqFt': 0,
-      'sinkingFundPerSqFt': 0,
-      'repairFundPerSqFt': 0,
-      'otherPerFlat': 0,
     });
 
     expect(maintenanceAmountForFlat(flat, bhkConfig), 3000);
@@ -197,20 +181,13 @@ void main() {
         'areaSqFt': 600,
         'rates': {
           'maintenanceMethod': 'by_bhk',
-          'maintenancePerSqFt': null,
           'fixedMonthlyAmount': null,
           'bhkRates': [
             {'bhkType': '1BHK', 'amount': 2000},
             {'bhkType': '2BHK', 'amount': 3000},
           ],
-          'waterPerSqFt': 0,
-          'sinkingFundPerSqFt': 0,
-          'repairFundPerSqFt': 0,
           'parkingPerSlot': 500,
-          'otherPerFlat': 0,
         },
-        'flatMaintenanceOverrideApplied': false,
-        'flatParkingOverrideApplied': false,
       };
 
       for (final role in ['resident', 'treasurer']) {
@@ -264,10 +241,6 @@ void main() {
           'by_bhk',
         );
         expect(
-          bill.billingCalculationSnapshot?.rates?.maintenancePerSqFt,
-          isNull,
-        );
-        expect(
           bill.billingCalculationSnapshot?.rates?.fixedMonthlyAmount,
           isNull,
         );
@@ -279,11 +252,7 @@ void main() {
         );
         expect(bill.billingCalculationSnapshot?.rates?.parkingPerSlot, 500);
         expect(bill.appliedRates, {
-          'waterPerSqFt': 0,
-          'sinkingFundPerSqFt': 0,
-          'repairFundPerSqFt': 0,
           'parkingPerSlot': 500,
-          'otherPerFlat': 0,
         });
         client.apiClient.close();
       }
@@ -291,21 +260,23 @@ void main() {
   );
 
   test(
-    'keeps legacy and fixed-rate snapshots compatible and validates methods',
+    'keeps approved rate snapshots compatible and rejects unsupported methods',
     () {
-      final legacyBill = _snapshotBill({
-        'maintenancePerSqFt': 2.5,
-        'waterPerSqFt': 0,
+      final bhkBill = _snapshotBill({
+        'maintenanceMethod': 'by_bhk',
+        'bhkRates': [
+          {'bhkType': '2BHK', 'amount': 3000},
+        ],
+        'parkingPerSlot': 500,
       });
-      expect(legacyBill.appliedRates['maintenancePerSqFt'], 2.5);
+      expect(bhkBill.appliedRates['parkingPerSlot'], 500);
       expect(
-        legacyBill.billingCalculationSnapshot?.rates?.maintenanceMethod,
-        isNull,
+        bhkBill.billingCalculationSnapshot?.rates?.maintenanceMethod,
+        'by_bhk',
       );
 
       final fixedBill = _snapshotBill({
         'maintenanceMethod': 'fixed_per_flat',
-        'maintenancePerSqFt': null,
         'fixedMonthlyAmount': 2400,
         'parkingPerSlot': 500,
       });
@@ -320,7 +291,11 @@ void main() {
         throwsFormatException,
       );
       expect(
-        () => _snapshotBill({'maintenancePerSqFt': '2.5'}),
+        () => _snapshotBill({'maintenanceMethod': 'legacy_per_sq_ft'}),
+        throwsFormatException,
+      );
+      expect(
+        () => _snapshotBill({'fixedMonthlyAmount': '2400'}),
         throwsFormatException,
       );
     },
@@ -448,46 +423,41 @@ void main() {
     },
   );
 
-  test('sends only edited per-flat rate overrides', () async {
+  test('lists flats without per-flat override fields', () async {
     final client = _client((request) async {
-      expect(request.method, 'PATCH');
+      expect(request.method, 'GET');
       expect(request.url.queryParameters['role'], 'treasurer');
-      expect(
-        request.url.path,
-        '/api/v1/societies/society-1/flats/flat-1/charges',
-      );
-      expect(jsonDecode(request.body), {'maintenanceRateOverride': 3.25});
+      expect(request.url.path, '/api/v1/societies/society-1/flats');
       return http.Response(
         jsonEncode({
           'success': true,
           'data': {
-            'flat': {
-              'id': 'flat-1',
-              'societyId': 'society-1',
-              'wing': 'A',
-              'flatNumber': 'A-101',
-              'floor': 1,
-              'areaSqFt': 800,
-              'flatType': '2BHK',
-              'parkingNumber': 'P-A-101',
-              'maintenanceRateOverride': 3.25,
-              'parkingChargeOverride': null,
-            },
+            'flats': [
+              {
+                'id': 'flat-1',
+                'societyId': 'society-1',
+                'wing': 'A',
+                'flatNumber': 'A-101',
+                'floor': 1,
+                'areaSqFt': 800,
+                'flatType': '2BHK',
+                'parkingNumber': 'P-A-101',
+              },
+            ],
           },
         }),
         200,
       );
     });
 
-    final flat = await client.repository.updateFlatChargeOverrides(
+    final flats = await client.repository.listFlats(
       'society-1',
-      'flat-1',
       role: 'treasurer',
-      maintenanceRateOverride: 3.25,
     );
 
-    expect(flat.maintenanceRateOverride, 3.25);
-    expect(flat.hasParking, isTrue);
+    expect(flats, hasLength(1));
+    expect(flats.single.hasParking, isTrue);
+    expect(flats.single.flatType, '2BHK');
     client.apiClient.close();
   });
 

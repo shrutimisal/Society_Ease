@@ -43,6 +43,7 @@ class _ResidentShellState extends State<ResidentShell> {
         oldMembership?.id != membership?.id ||
         oldMembership?.societyId != membership?.societyId ||
         oldMembership?.flatId != membership?.flatId ||
+        oldMembership?.shopIds.join(',') != membership?.shopIds.join(',') ||
         oldMembership?.role != membership?.role ||
         !identical(oldWidget.repository, widget.repository);
     if (!scopeChanged) return;
@@ -192,21 +193,27 @@ class _AuthenticatedRoleBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final auth = AuthProvider.of(context);
+    final isShopOwner = membership.role == 'shop_owner';
     return Material(
       color: AppColors.surface,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
         child: Row(
           children: [
-            const Icon(Icons.apartment_outlined, color: AppColors.navy),
+            Icon(
+              isShopOwner
+                  ? Icons.storefront_outlined
+                  : Icons.apartment_outlined,
+              color: AppColors.navy,
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Resident',
-                    style: TextStyle(
+                  Text(
+                    isShopOwner ? 'Shop Owner' : 'Resident',
+                    style: const TextStyle(
                       color: AppColors.navy,
                       fontWeight: FontWeight.w700,
                     ),
@@ -237,7 +244,9 @@ class _AuthenticatedRoleBar extends StatelessWidget {
                 ],
               ),
             IconButton(
-              tooltip: 'Refresh resident data',
+              tooltip: isShopOwner
+                  ? 'Refresh shop data'
+                  : 'Refresh resident data',
               onPressed: onRefresh,
               icon: const Icon(Icons.refresh),
             ),
@@ -250,6 +259,7 @@ class _AuthenticatedRoleBar extends StatelessWidget {
 
 String _roleLabel(String role) => switch (role) {
   'resident' => 'Resident',
+  'shop_owner' => 'Shop Owner',
   'treasurer' => 'Treasurer',
   'secretary' => 'Secretary',
   _ => role,
@@ -262,14 +272,19 @@ class _ResidentLoadState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isShopOwner = controller.isShopOwnerOnly;
     if (controller.isLoading) {
-      return const Center(
+      return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            CircularProgressIndicator(),
-            SizedBox(height: 12),
-            Text('Loading your resident information…'),
+            const CircularProgressIndicator(),
+            const SizedBox(height: 12),
+            Text(
+              isShopOwner
+                  ? 'Loading your shop information…'
+                  : 'Loading your resident information…',
+            ),
           ],
         ),
       );
@@ -284,7 +299,9 @@ class _ResidentLoadState extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               controller.error?.toString() ??
-                  'Your resident information is unavailable.',
+                  (isShopOwner
+                      ? 'Your shop information is unavailable.'
+                      : 'Your resident information is unavailable.'),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 12),

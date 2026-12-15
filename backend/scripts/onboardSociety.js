@@ -12,14 +12,16 @@ const {
 } = require('../src/middleware/residentOnboarding.middleware');
 const {
   validateCreateSocietyInput,
+  validateSocietyActivationCodeInput,
   validateSocietyId,
 } = require('../src/modules/admin/admin.validation');
 const { jsonResidentsToCsv } = require('../src/modules/admin/csvImport');
 
 const USAGE = `Usage:
   npm run onboard -- create-society --input <json-path> --confirm-database test
+  npm run onboard -- set-activation-code --society-id <id> (--input <json-path> | --disable) --confirm-database test
   npm run onboard -- validate --society-id <id> (--csv <csv-path> | --json <json-path>) --confirm-database test
-  npm run onboard -- import --society-id <id> (--csv <csv-path> | --json <json-path>) --invitations-out <private-jsonl-path> --confirm-database test [--confirm-committee-role-warnings]
+  npm run onboard -- import --society-id <id> (--csv <csv-path> | --json <json-path>) --confirm-database test [--confirm-committee-role-warnings]
 
 The CLI only operates on MONGODB_DB_NAME=test and requires an active allowlisted
 PLATFORM_ADMIN_USER_ID plus RESIDENT_ONBOARDING_ENABLED=true.`;
@@ -29,7 +31,7 @@ const OPTION_NAMES = new Map([
   ['--society-id', 'societyId'],
   ['--csv', 'csv'],
   ['--json', 'json'],
-  ['--invitations-out', 'invitationsOut'],
+  ['--disable', 'disable'],
   ['--confirm-database', 'confirmDatabase'],
   ['--confirm-committee-role-warnings', 'confirmCommitteeRoleWarnings'],
   ['--help', 'help'],
@@ -40,7 +42,7 @@ const parseArguments = (argv) => {
   if (!command || command === '--help' || command === '-h') {
     return { command: 'help', options: {} };
   }
-  if (!['create-society', 'validate', 'import'].includes(command)) {
+  if (!['create-society', 'set-activation-code', 'validate', 'import'].includes(command)) {
     throw new Error(`Unknown onboarding command "${command}".\n${USAGE}`);
   }
 
@@ -52,7 +54,7 @@ const parseArguments = (argv) => {
       throw new Error(`Option "${tokens[index]}" was supplied more than once.`);
     }
     if (option === 'help') return { command: 'help', options: {} };
-    if (option === 'confirmCommitteeRoleWarnings') {
+    if (option === 'confirmCommitteeRoleWarnings' || option === 'disable') {
       options[option] = true;
       continue;
     }
@@ -70,17 +72,23 @@ const parseArguments = (argv) => {
 const requireOptions = (command, options) => {
   const requiredByCommand = {
     'create-society': ['input', 'confirmDatabase'],
+    'set-activation-code': ['societyId', 'confirmDatabase'],
     validate: ['societyId', 'confirmDatabase'],
-    import: ['societyId', 'invitationsOut', 'confirmDatabase'],
+    import: ['societyId', 'confirmDatabase'],
   };
   const allowedByCommand = {
     'create-society': new Set(['input', 'confirmDatabase']),
+    'set-activation-code': new Set([
+      'societyId',
+      'input',
+      'disable',
+      'confirmDatabase',
+    ]),
     validate: new Set(['societyId', 'csv', 'json', 'confirmDatabase']),
     import: new Set([
       'societyId',
       'csv',
       'json',
-      'invitationsOut',
       'confirmDatabase',
       'confirmCommitteeRoleWarnings',
     ]),
@@ -98,13 +106,30 @@ const requireOptions = (command, options) => {
       `Missing required options: ${missing.map((option) => `--${option.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`).join(', ')}`
     );
   }
-  if (command !== 'create-society' && Boolean(options.csv) === Boolean(options.json)) {
+  if (command === 'set-activation-code' && Boolean(options.input) === Boolean(options.disable)) {
+    throw new Error('Provide exactly one of --input or --disable.');
+  }
+  if ((command === 'validate' || command === 'import') && Boolean(options.csv) === Boolean(options.json)) {
     throw new Error('Provide exactly one of --csv or --json.');
   }
 };
 
 const runGuard = (guard, request) =>
   new Promise((resolve) => guard(request, {}, resolve));
+
+const readJsonFile = async ({ inputPath, label, fsApi }) => {
+  const resolvedPath = path.resolve(inputPath);
+  const stats = await fsApi.stat(resolvedPath);
+  if (!stats.isFile() || stats.size > 64_000) {
+    throw new Error(`${label} must be a regular JSON file under 64 KB.`);
+  }
+  const rawJson = await fsApi.readFile(resolvedPath, 'utf8');
+  try {
+    return JSON.parse(rawJson);
+  } catch {
+    throw new Error(`${label} is not valid JSON.`);
+  }
+};
 
 const readRecordsFile = async ({ inputPath, format, fsApi }) => {
   const resolvedPath = path.resolve(inputPath);
@@ -180,18 +205,11 @@ const runCli = async (
     }
 
     if (command === 'create-society') {
-      const inputPath = path.resolve(options.input);
-      const stats = await fsApi.stat(inputPath);
-      if (!stats.isFile() || stats.size > 64_000) {
-        throw new Error('Society input must be a regular JSON file under 64 KB.');
-      }
-      const societyJson = await fsApi.readFile(inputPath, 'utf8');
-      let societyInput;
-      try {
-        societyInput = JSON.parse(societyJson);
-      } catch {
-        throw new Error('Society input is not valid JSON.');
-      }
+      const societyInput = await readJsonFile({
+        inputPath: options.input,
+        label: 'Society input',
+        fsApi,
+      });
       const society = await service.createSociety({
         actorId,
         input: validateCreateSocietyInput(societyInput),
@@ -206,9 +224,31 @@ const runCli = async (
       return { exitCode: 0 };
     }
 
+    if (command === 'set-activation-code') {
+      const rawInput = options.disable
+        ? { activationCodeEnabled: false }
+        : await readJsonFile({
+            inputPath: options.input,
+            label: 'Activation code input',
+            fsApi,
+          });
+      const result = await service.updateSocietyActivationCode({
+        societyId: validateSocietyId(options.societyId),
+        actorId,
+        input: validateSocietyActivationCodeInput(rawInput),
+      });
+      output(
+        JSON.stringify({
+          updated: true,
+          ...result,
+        })
+      );
+      return { exitCode: 0 };
+    }
+
     const societyId = validateSocietyId(options.societyId);
     const recordsPath = options.csv || options.json;
-    const { csvText, resolvedPath: csvPath } = await readRecordsFile({
+    const { csvText } = await readRecordsFile({
       inputPath: recordsPath,
       format: options.json ? 'json' : 'csv',
       fsApi,
@@ -243,74 +283,25 @@ const runCli = async (
       return { exitCode: 2 };
     }
 
-    const invitationsPath = path.resolve(options.invitationsOut);
-    if (invitationsPath === csvPath) {
-      throw new Error('Invitation output path must not overwrite the CSV input.');
+    const result = await service.importFlatsCsv({
+      societyId,
+      actorId,
+      csvText,
+      confirmCommitteeRoleWarnings:
+        options.confirmCommitteeRoleWarnings === true,
+    });
+    if (result.requiresRoleWarningConfirmation || !result.imported) {
+      output(JSON.stringify(formatPreview(result), null, 2));
+      return { exitCode: result.requiresRoleWarningConfirmation ? 2 : 1 };
     }
-    const invitationFile = await fsApi.open(invitationsPath, 'wx', 0o600);
-    let imported = false;
-    let invitationCount = 0;
-    let closed = false;
-    try {
-      await invitationFile.chmod(0o600);
-      const result = await service.importFlatsCsv({
-        societyId,
-        actorId,
-        csvText,
-        confirmCommitteeRoleWarnings:
-          options.confirmCommitteeRoleWarnings === true,
-      });
-      if (result.requiresRoleWarningConfirmation || !result.imported) {
-        await invitationFile.close();
-        closed = true;
-        await fsApi.unlink(invitationsPath);
-        output(JSON.stringify(formatPreview(result), null, 2));
-        return { exitCode: result.requiresRoleWarningConfirmation ? 2 : 1 };
-      }
-      imported = true;
-      for (const profile of result.profiles) {
-        const invitation = await service.issueResidentInvitation({
-          societyId,
-          profileId: profile.id,
-          actorId,
-        });
-        const line = {
-          username: invitation.username,
-          wing: profile.flat?.wing,
-          flatNumber: profile.flat?.flatNumber,
-          assignedMembershipRole: profile.assignedMembershipRole,
-          invitationCode: invitation.code,
-          expiresAt: invitation.expiresAt,
-        };
-        await invitationFile.writeFile(`${JSON.stringify(line)}\n`, 'utf8');
-        await invitationFile.sync();
-        invitationCount += 1;
-      }
-      await invitationFile.close();
-      closed = true;
-      output(
-        JSON.stringify({
-          imported: true,
-          importedFlats: result.profiles.length,
-          invitationCount,
-          invitationFile: invitationsPath,
-          fileMode: '0600',
-          warnings: result.warnings,
-        })
-      );
-      return { exitCode: 0 };
-    } catch (error) {
-      if (!closed) await invitationFile.close();
-      if (!imported) {
-        await fsApi.unlink(invitationsPath).catch((cleanupError) => {
-          error.cleanupError = cleanupError.message;
-        });
-      } else {
-        error.partialInvitationFile = invitationsPath;
-        error.generatedInvitationCount = invitationCount;
-      }
-      throw error;
-    }
+    output(
+      JSON.stringify({
+        imported: true,
+        importedFlats: result.profiles.length,
+        warnings: result.warnings,
+      })
+    );
+    return { exitCode: 0 };
   } finally {
     await disconnect();
   }
@@ -330,14 +321,6 @@ if (require.main === module) {
         '[configured MongoDB URI]'
       ).replace(/SE-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}/gi, '[redacted code]');
       console.error(`Onboarding CLI failed: ${safeMessage}`);
-      if (error.partialInvitationFile) {
-        console.error(
-          `Import completed, but invitation generation was partial (${error.generatedInvitationCount} codes). Secure output: ${error.partialInvitationFile}`
-        );
-      }
-      if (error.cleanupError) {
-        console.error('Temporary invitation output cleanup also failed.');
-      }
       process.exitCode = 1;
     });
 }

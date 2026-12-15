@@ -24,7 +24,6 @@ if (!process.argv.includes(confirmationFlag)) {
   const User = require('../src/modules/users/user.model');
   const Membership = require('../src/modules/memberships/membership.model');
   const ResidentProfile = require('../src/modules/residentProfiles/residentProfile.model');
-  const Invitation = require('../src/modules/invitations/invitation.model');
 
   const assertNoDuplicates = async (collection, groupId, label, match) => {
     const pipeline = [];
@@ -131,12 +130,6 @@ if (!process.argv.includes(confirmationFlag)) {
         { flat: { $type: 'objectId' } }
       );
 
-      if (existing.has(Invitation.collection.collectionName)) {
-        const invitations = db.collection(Invitation.collection.collectionName);
-        await assertNoDuplicates(invitations, '$profile', 'invitation profile');
-        await assertNoDuplicates(invitations, '$codeHash', 'invitation hash');
-      }
-
       const userIndexes = await users.indexes();
       const emailIndex = userIndexes.find(
         (index) =>
@@ -184,7 +177,7 @@ if (!process.argv.includes(confirmationFlag)) {
         { code: 1 },
         { unique: true, sparse: true, name: 'code_1' }
       );
-      for (const Model of [Membership, ResidentProfile, Invitation]) {
+      for (const Model of [Membership, ResidentProfile]) {
         for (const [keys, options] of Model.schema.indexes()) {
           await Model.collection.createIndex(keys, options);
         }

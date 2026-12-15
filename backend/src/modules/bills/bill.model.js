@@ -3,7 +3,9 @@ const { protectImmutableFields } = require('../../utils/schemaGuards');
 
 const IMMUTABLE_BILL_FIELDS = Object.freeze([
   'society',
+  'unitType',
   'flat',
+  'shop',
   'billNumber',
   'billingMonth',
   'billingYear',
@@ -57,10 +59,40 @@ const billSchema = new mongoose.Schema(
       required: [true, 'Society reference is required'],
       immutable: true,
     },
+    unitType: {
+      type: String,
+      enum: {
+        values: ['flat', 'shop'],
+        message: '{VALUE} is not a valid unit type',
+      },
+      default: function () {
+        return this.shop ? 'shop' : 'flat';
+      },
+      required: [true, 'Unit type is required'],
+      immutable: true,
+    },
     flat: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Flat',
-      required: [true, 'Flat reference is required'],
+      required: [
+        function () {
+          return (this.unitType || (this.shop ? 'shop' : 'flat')) === 'flat';
+        },
+        'Flat reference is required',
+      ],
+      default: null,
+      immutable: true,
+    },
+    shop: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Shop',
+      required: [
+        function () {
+          return this.unitType === 'shop';
+        },
+        'Shop reference is required',
+      ],
+      default: null,
       immutable: true,
     },
     billingMonth: {
@@ -135,20 +167,51 @@ const billSchema = new mongoose.Schema(
   }
 );
 
+billSchema.pre('validate', function validateUnitReference() {
+  if (!this.unitType) {
+    this.unitType = this.shop ? 'shop' : 'flat';
+  }
+  if (this.flat && this.shop) {
+    this.invalidate('shop', 'A bill cannot reference both a flat and a shop');
+  }
+  if (this.unitType === 'flat' && this.shop) {
+    this.invalidate('shop', 'A flat bill cannot reference a shop');
+  }
+  if (this.unitType === 'shop' && this.flat) {
+    this.invalidate('flat', 'A shop bill cannot reference a flat');
+  }
+});
+
 // Compound unique index: unique bill number within a society
 billSchema.index({ society: 1, billNumber: 1 }, { unique: true });
 
-// Compound unique index: one bill per flat per billing cycle
+// Compound unique index: one bill per flat per billing cycle (partial so shop bills may omit flat)
 billSchema.index(
   { society: 1, flat: 1, billingYear: 1, billingMonth: 1 },
-  { unique: true }
+  {
+    unique: true,
+    partialFilterExpression: { flat: { $type: 'objectId' } },
+    name: 'one_bill_per_flat_cycle',
+  }
+);
+
+// Compound unique index: one bill per shop per billing cycle
+billSchema.index(
+  { society: 1, shop: 1, billingYear: 1, billingMonth: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { shop: { $type: 'objectId' } },
+    name: 'one_bill_per_shop_cycle',
+  }
 );
 
 // Society pending/overdue bills sorted by due date
 billSchema.index({ society: 1, status: 1, dueDate: 1 });
+billSchema.index({ society: 1, unitType: 1, billingYear: -1, billingMonth: -1 });
 
-// Flat bill history and dues filtered by status and ordered by billing period
+// Flat and shop bill histories ordered by billing period
 billSchema.index({ flat: 1, status: 1, billingYear: -1, billingMonth: -1 });
+billSchema.index({ shop: 1, status: 1, billingYear: -1, billingMonth: -1 });
 
 // Protect immutable fields across save() and all query update methods
 protectImmutableFields(billSchema, IMMUTABLE_BILL_FIELDS, 'Bill');

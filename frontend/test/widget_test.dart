@@ -156,7 +156,7 @@ void main() {
     await tester.pump();
 
     expect(
-      find.text('Enter the assigned username from your invitation'),
+      find.text('Enter the assigned username from your society'),
       findsOneWidget,
     );
   });
@@ -229,7 +229,7 @@ void main() {
     );
   });
 
-  testWidgets('resident invitation code is carried into registration', (
+  testWidgets('society activation code is carried into registration', (
     tester,
   ) async {
     await tester.pumpWidget(

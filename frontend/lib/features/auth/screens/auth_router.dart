@@ -7,6 +7,7 @@ import '../widgets/auth_brand_header.dart';
 import 'splash_screen.dart';
 import 'welcome_screen.dart';
 import '../../finance/data/finance_provider.dart';
+import '../../finance/screens/finance_role_shell.dart';
 import '../../resident/screens/resident_shell.dart';
 
 class AuthRouter extends StatelessWidget {
@@ -43,10 +44,19 @@ class AuthRouter extends StatelessWidget {
       return _DashboardRolePicker(membership: selectedMembership);
     }
 
-    if (selectedMembership.role == 'resident') {
+    if (selectedMembership.role == 'resident' ||
+        selectedMembership.role == 'shop_owner') {
       return ResidentShell(
         membership: selectedMembership,
         repository: FinanceRepositoryProvider.of(context),
+      );
+    }
+
+    if (selectedMembership.role == 'treasurer' ||
+        selectedMembership.role == 'secretary') {
+      return FinanceRoleShell(
+        membership: selectedMembership,
+        user: controller.session!.user,
       );
     }
 
@@ -183,6 +193,7 @@ class _AuthenticatedDashboardGate extends StatelessWidget {
 
 String _roleName(String role) => switch (role) {
   'resident' => 'Resident',
+  'shop_owner' => 'Shop Owner',
   'treasurer' => 'Treasurer',
   'secretary' => 'Secretary',
   _ => role,
@@ -190,6 +201,7 @@ String _roleName(String role) => switch (role) {
 
 IconData _roleIcon(String role) => switch (role) {
   'resident' => Icons.home_outlined,
+  'shop_owner' => Icons.storefront_outlined,
   'treasurer' => Icons.payments_outlined,
   'secretary' => Icons.apartment_outlined,
   _ => Icons.dashboard_outlined,
@@ -217,7 +229,7 @@ class _MembershipStatusScreen extends StatelessWidget {
     final message = hasInvited
         ? 'Your account is registered, but a society administrator must activate your membership before society data is available.'
         : memberships.isEmpty
-        ? 'Your account is ready. Ask your society committee for an invitation before accessing society information.'
+        ? 'Your account is ready. Contact your society administrator for an active membership assignment.'
         : 'Your current society membership is not active. Contact a society administrator for help.';
 
     return _StatusScaffold(
@@ -259,8 +271,9 @@ class _MembershipPickerScreen extends StatelessWidget {
               child: ListTile(
                 title: Text(membership.societyName),
                 subtitle: Text(
-                  '${membership.role[0].toUpperCase()}${membership.role.substring(1)}'
-                  '${membership.flatNumber == null ? '' : ' · ${membership.flatNumber}'}',
+                  '${_roleName(membership.role)}'
+                  '${membership.flatNumber == null ? '' : ' · Flat ${membership.flatNumber}'}'
+                  '${membership.shopIds.isEmpty ? '' : ' · ${membership.shopIds.length} Shop${membership.shopIds.length == 1 ? '' : 's'}'}',
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () async {

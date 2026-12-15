@@ -1,5 +1,4 @@
 const {
-  validateInviteMemberInput,
   validateUpdateMemberInput,
   validateMemberListQuery,
 } = require('./society.validation');
@@ -26,25 +25,6 @@ const getMySocietyMembership = async (req, res, next) => {
         society: req.society,
         membership: req.membership,
       },
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-const inviteMember = async (req, res, next) => {
-  try {
-    const input = validateInviteMemberInput(req.body);
-    const result = await societyService.inviteMember({
-      societyId: req.societyScope.society,
-      adminUserId: req.user.id,
-      ...input,
-    });
-
-    res.status(201).json({
-      success: true,
-      message: 'Member invitation created successfully',
-      data: result,
     });
   } catch (error) {
     next(error);
@@ -91,7 +71,6 @@ const updateMember = async (req, res, next) => {
 module.exports = {
   listMySocieties,
   getMySocietyMembership,
-  inviteMember,
   listMembers,
   updateMember,
 };

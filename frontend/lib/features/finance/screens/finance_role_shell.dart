@@ -35,6 +35,8 @@ class _FinanceRoleShellState extends State<FinanceRoleShell> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.membership.id != widget.membership.id ||
         oldWidget.membership.societyId != widget.membership.societyId ||
+        oldWidget.membership.shopIds.join(',') !=
+            widget.membership.shopIds.join(',') ||
         oldWidget.membership.role != widget.membership.role) {
       _selectedIndex = 0;
       _paymentSelectionMode = false;

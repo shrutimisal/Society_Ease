@@ -53,14 +53,37 @@ class ResidentBillCard extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      bill.billingPeriod,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.navy,
+                    Expanded(
+                      child: Text(
+                        bill.billingPeriod,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navy,
+                        ),
                       ),
                     ),
+                    if (bill.isShopBill) ...[
+                      Container(
+                        margin: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.blueSoft,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: const Text(
+                          'Commercial',
+                          style: TextStyle(
+                            color: AppColors.navy,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                     StatusBadge(
                       status: pendingPayment
                           ? 'pending_verification'
@@ -70,7 +93,9 @@ class ResidentBillCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Bill No: ${bill.billNumber}',
+                  bill.isShopBill
+                      ? '${bill.unitDisplayLabel} · Bill No: ${bill.billNumber}'
+                      : 'Bill No: ${bill.billNumber}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(

@@ -34,6 +34,19 @@ describe('[Unit] Society Model Tests', () => {
     assert.strictEqual(society.totalWings, 0);
     assert.strictEqual(society.isActive, true);
     assert.strictEqual(society.registrationNumber, null);
+
+    // Explicitly verify registrationNumber remains optional whether omitted or supplied
+    const societyWithReg = new Society({
+      name: 'Greenfield Two CHS',
+      code: 'GHCHS2',
+      registrationNumber: 'MH-THN-12345',
+      address: 'Plot 14, Sector 19',
+      city: 'Navi Mumbai',
+      state: 'Maharashtra',
+      pincode: '400705',
+    });
+    assert.strictEqual(await validateDoc(societyWithReg), null);
+    assert.strictEqual(societyWithReg.registrationNumber, 'MH-THN-12345');
   });
 
   test('fails validation when required fields are missing', async () => {
@@ -112,6 +125,23 @@ describe('[Unit] Society Model Tests', () => {
     assert.strictEqual(dto.totalFlats, 12);
     assert.strictEqual(dto.activationCodeHash, undefined);
     assert.strictEqual(dto.activationCodeEnabled, undefined);
+    for (const removedPath of [
+      'maintenanceConfig.maintenancePerSqFt',
+      'maintenanceConfig.waterPerSqFt',
+      'maintenanceConfig.sinkingFundPerSqFt',
+      'maintenanceConfig.repairFundPerSqFt',
+      'maintenanceConfig.otherPerFlat',
+    ]) {
+      assert.strictEqual(Society.schema.path(removedPath), undefined);
+    }
+    assert.strictEqual(
+      mongoose.model('Flat').schema.path('maintenanceRateOverride'),
+      undefined
+    );
+    assert.strictEqual(
+      mongoose.model('Flat').schema.path('parkingChargeOverride'),
+      undefined
+    );
   });
 });
 
@@ -261,7 +291,6 @@ describe('[Unit] Membership Model Tests', () => {
       flat: flatId,
       role: 'resident',
       status: 'active',
-      invitedBy: adminId,
       approvedBy: adminId,
       activatedAt: new Date(),
     });
@@ -271,7 +300,6 @@ describe('[Unit] Membership Model Tests', () => {
     assert.strictEqual(membership.role, 'resident');
     assert.strictEqual(membership.status, 'active');
     assert.strictEqual(membership.flat.toString(), flatId.toString());
-    assert.strictEqual(membership.invitedBy.toString(), adminId.toString());
     assert.strictEqual(membership.approvedBy.toString(), adminId.toString());
     assert.ok(membership.activatedAt instanceof Date);
   });
@@ -290,7 +318,6 @@ describe('[Unit] Membership Model Tests', () => {
     assert.strictEqual(error, null);
     assert.strictEqual(membership.flat, null);
     assert.strictEqual(membership.status, 'invited');
-    assert.strictEqual(membership.invitedBy, null);
     assert.strictEqual(membership.approvedBy, null);
     assert.strictEqual(membership.activatedAt, null);
   });
@@ -328,12 +355,14 @@ describe('[Unit] Membership Model Tests', () => {
   test('validates all allowed roles and rejects invalid roles', async () => {
     const userId = new mongoose.Types.ObjectId();
     const societyId = new mongoose.Types.ObjectId();
+    const flatId = new mongoose.Types.ObjectId();
 
     const allowedRoles = ['resident', 'treasurer', 'secretary', 'admin'];
     for (const role of allowedRoles) {
       const membership = new Membership({
         user: userId,
         society: societyId,
+        ...(role === 'resident' ? { flat: flatId } : {}),
         role,
       });
       const error = await validateDoc(membership);
@@ -343,6 +372,16 @@ describe('[Unit] Membership Model Tests', () => {
         `Expected role "${role}" to be valid`
       );
     }
+
+    const residentWithoutFlat = new Membership({
+      user: userId,
+      society: societyId,
+      role: 'resident',
+      flat: null,
+    });
+    const noFlatErr = await validateDoc(residentWithoutFlat);
+    assert.ok(noFlatErr);
+    assert.ok(noFlatErr.errors.flat);
 
     const invalidMembership = new Membership({
       user: userId,
@@ -357,12 +396,14 @@ describe('[Unit] Membership Model Tests', () => {
   test('validates all allowed statuses and rejects invalid statuses', async () => {
     const userId = new mongoose.Types.ObjectId();
     const societyId = new mongoose.Types.ObjectId();
+    const flatId = new mongoose.Types.ObjectId();
 
     const allowedStatuses = ['invited', 'active', 'suspended'];
     for (const status of allowedStatuses) {
       const membership = new Membership({
         user: userId,
         society: societyId,
+        flat: flatId,
         role: 'resident',
         status,
       });
@@ -377,6 +418,7 @@ describe('[Unit] Membership Model Tests', () => {
     const invalidMembership = new Membership({
       user: userId,
       society: societyId,
+      flat: flatId,
       status: 'pending_approval',
     });
     const error = await validateDoc(invalidMembership);
@@ -387,11 +429,13 @@ describe('[Unit] Membership Model Tests', () => {
   test('prevents self-approval, self-invitation, and self-service privilege escalation', async () => {
     const userId = new mongoose.Types.ObjectId();
     const societyId = new mongoose.Types.ObjectId();
+    const flatId = new mongoose.Types.ObjectId();
 
     // 1. Self-approval blocked
     const selfApproved = new Membership({
       user: userId,
       society: societyId,
+      flat: flatId,
       status: 'active',
       approvedBy: userId,
     });
@@ -399,20 +443,14 @@ describe('[Unit] Membership Model Tests', () => {
     assert.ok(approveErr);
     assert.ok(approveErr.errors.approvedBy);
 
-    // 2. Self-invitation blocked
-    const selfInvited = new Membership({
-      user: userId,
-      society: societyId,
-      invitedBy: userId,
-    });
-    const inviteErr = await validateDoc(selfInvited);
-    assert.ok(inviteErr);
-    assert.ok(inviteErr.errors.invitedBy);
+    // 2. Removed invitedBy field is not retained on Membership schema
+    assert.strictEqual(Membership.schema.path('invitedBy'), undefined);
 
     // 3. Safe self-signup builder strips privileged inputs and marks selfService
     const selfSignup = Membership.createSelfSignup({
       user: userId,
       society: societyId,
+      flat: flatId,
       role: 'admin',
       status: 'active',
     });
@@ -431,6 +469,7 @@ describe('[Unit] Membership Model Tests', () => {
     const selfRoleList = Membership.createSelfSignup({
       user: userId,
       society: societyId,
+      flat: flatId,
     });
     selfRoleList.roles = ['resident', 'treasurer'];
     const selfRoleListErr = await validateDoc(selfRoleList);
@@ -517,10 +556,7 @@ describe('[Unit] Membership Model Tests', () => {
       'Society'
     );
     assert.strictEqual(Membership.schema.path('flat').options.ref, 'Flat');
-    assert.strictEqual(
-      Membership.schema.path('invitedBy').options.ref,
-      'User'
-    );
+    assert.strictEqual(Membership.schema.path('invitedBy'), undefined);
     assert.strictEqual(
       Membership.schema.path('approvedBy').options.ref,
       'User'

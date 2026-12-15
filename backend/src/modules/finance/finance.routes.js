@@ -14,10 +14,18 @@ router.use(resolveSelectedRole);
 
 router.get('/flats', controller.listFlats);
 router.get('/flats/:flatId', controller.getFlat);
-router.patch(
-  '/flats/:flatId/charges',
+
+router.get('/shops', controller.listShops);
+router.post(
+  '/shops',
   requireRole('secretary', 'treasurer', 'admin'),
-  controller.updateFlatChargeOverrides
+  controller.createShop
+);
+router.get('/shops/:shopId', controller.getShop);
+router.patch(
+  '/shops/:shopId',
+  requireRole('secretary', 'treasurer', 'admin'),
+  controller.updateShop
 );
 
 router.get('/maintenance-config', controller.getMaintenanceConfig);
@@ -27,17 +35,29 @@ router.patch(
   controller.updateMaintenanceConfig
 );
 
+router.get('/shop-maintenance-config', controller.getShopMaintenanceConfig);
+router.patch(
+  '/shop-maintenance-config',
+  requireRole('secretary', 'treasurer', 'admin'),
+  controller.updateShopMaintenanceConfig
+);
+
 router.post(
   '/bills/generate',
   requireRole('treasurer', 'admin'),
   controller.generateBills
+);
+router.post(
+  '/shop-bills/generate',
+  requireRole('treasurer', 'admin'),
+  controller.generateShopBills
 );
 router.get('/bills', controller.listBills);
 router.get('/bills/:billId', controller.getBill);
 router.post('/bills/:billId/payments/offline', controller.submitOfflinePayment);
 router.post(
   '/bills/:billId/payments/razorpay/order',
-  requireRole('resident'),
+  requireRole('resident', 'shop_owner'),
   controller.createRazorpayOrder
 );
 
@@ -49,7 +69,7 @@ router.patch(
 );
 router.post(
   '/payments/razorpay/verify',
-  requireRole('resident'),
+  requireRole('resident', 'shop_owner'),
   controller.verifyRazorpayPayment
 );
 

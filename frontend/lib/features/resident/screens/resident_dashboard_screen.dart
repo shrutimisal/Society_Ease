@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../auth/data/auth_models.dart';
 import '../../auth/data/auth_provider.dart';
 import '../../finance/data/finance_models.dart';
 import '../../finance/screens/finance_widgets.dart';
@@ -27,18 +28,42 @@ class ResidentDashboardScreen extends StatelessWidget {
     final user = AuthProvider.of(context).session!.user;
     final dashboard = data.dashboard;
     final flat = data.flat;
+    final isShopOwnerOnly = state.isShopOwnerOnly;
     final pendingBillIds = data.payments
         .where((payment) => payment.status == 'pending_verification')
         .map((payment) => payment.billId)
         .toSet();
-    final payableBill = data.bills.cast<FinanceBill?>().firstWhere(
-      (bill) =>
-          (bill?.status == 'unpaid' || bill?.status == 'overdue') &&
-          !pendingBillIds.contains(bill?.id),
-      orElse: () => null,
+    final flatPayableBill = isShopOwnerOnly
+        ? null
+        : data.bills
+              .where((bill) => !bill.isShopBill)
+              .cast<FinanceBill?>()
+              .firstWhere(
+                (bill) =>
+                    (bill?.status == 'unpaid' || bill?.status == 'overdue') &&
+                    !pendingBillIds.contains(bill?.id),
+                orElse: () => null,
+              );
+    final shopCards = _resolveShopCards(
+      dashboard: dashboard,
+      shops: data.shops,
+      membership: membership,
+      allBills: data.bills,
     );
     final recentBills = [...dashboard.recentBills];
     final recentPayments = [...dashboard.recentPayments];
+    final headerSubtitle = isShopOwnerOnly
+        ? _shopHeaderSubtitle(shopCards, membership)
+        : (flat == null
+              ? (membership.flatNumber == null
+                    ? ''
+                    : 'Flat ${membership.flatNumber}')
+              : [
+                  'Flat ${flat.flatNumber}',
+                  if (flat.flatType != null) flat.flatType!,
+                  if (flat.areaSqFt != null)
+                    '${flat.areaSqFt!.toStringAsFixed(0)} sq.ft',
+                ].join(' · '));
     final flatDetails = flat == null
         ? (membership.flatNumber == null ? '' : 'Flat ${membership.flatNumber}')
         : [
@@ -64,9 +89,9 @@ class ResidentDashboardScreen extends StatelessWidget {
                 fontWeight: FontWeight.w700,
               ),
             ),
-            if (flatDetails.isNotEmpty)
+            if (headerSubtitle.isNotEmpty)
               Text(
-                flatDetails,
+                headerSubtitle,
                 style: const TextStyle(
                   color: AppColors.textSecondary,
                   fontSize: 12,
@@ -97,16 +122,19 @@ class ResidentDashboardScreen extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           children: [
             _OutstandingCard(
+              title: isShopOwnerOnly
+                  ? 'SHOP MAINTENANCE DUES'
+                  : 'TOTAL OUTSTANDING DUES',
               amount: dashboard.outstandingAmount,
               overdueAmount: dashboard.overdueAmount,
               nextDueDate: dashboard.nextDueDate,
-              onPay: payableBill == null
+              onPay: flatPayableBill == null
                   ? null
                   : () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
                         builder: (_) => withResidentFinance(
                           context,
-                          PaymentMethodScreen(bill: payableBill),
+                          PaymentMethodScreen(bill: flatPayableBill),
                         ),
                       ),
                     ),
@@ -118,6 +146,48 @@ class ResidentDashboardScreen extends StatelessWidget {
               pendingAmount: dashboard.pendingVerificationAmount,
               pendingCount: dashboard.pendingVerificationCount,
             ),
+            if (shopCards.isNotEmpty ||
+                (isShopOwnerOnly && state.shopsError != null)) ...[
+              const SizedBox(height: 20),
+              _SectionHeader(
+                title: isShopOwnerOnly
+                    ? 'My Shops & Maintenance'
+                    : 'Commercial Shop Maintenance',
+                action: 'View Bills',
+                onTap: () => onTabChange(1),
+              ),
+              const SizedBox(height: 8),
+              if (state.shopsError != null && shopCards.isEmpty)
+                FinanceErrorState(
+                  error: state.shopsError!,
+                  onRetry: state.retryShops,
+                )
+              else
+                for (final card in shopCards)
+                  _ShopMaintenanceCard(
+                    card: card,
+                    shopBills: data.bills
+                        .where((bill) => bill.shopId == card.shop.id)
+                        .toList(growable: false),
+                    pendingBillIds: pendingBillIds,
+                    onPayBill: (bill) => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => withResidentFinance(
+                          context,
+                          PaymentMethodScreen(bill: bill),
+                        ),
+                      ),
+                    ),
+                    onOpenBill: (bill) => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => withResidentFinance(
+                          context,
+                          BillDetailsScreen(bill: bill),
+                        ),
+                      ),
+                    ),
+                  ),
+            ],
             const SizedBox(height: 20),
             const Text(
               'Quick Actions',
@@ -137,34 +207,36 @@ class ResidentDashboardScreen extends StatelessWidget {
                   label: 'View Bills',
                   onTap: () => onTabChange(1),
                 ),
-                _QuickAction(
-                  icon: Icons.payments_outlined,
-                  label: 'Payment Options',
-                  onTap: payableBill == null
-                      ? () => onTabChange(1)
-                      : () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => withResidentFinance(
-                              context,
-                              PaymentMethodScreen(bill: payableBill),
+                if (!isShopOwnerOnly) ...[
+                  _QuickAction(
+                    icon: Icons.payments_outlined,
+                    label: 'Payment Options',
+                    onTap: flatPayableBill == null
+                        ? () => onTabChange(1)
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => withResidentFinance(
+                                context,
+                                PaymentMethodScreen(bill: flatPayableBill),
+                              ),
                             ),
                           ),
-                        ),
-                ),
-                _QuickAction(
-                  icon: Icons.account_balance_outlined,
-                  label: 'Submit Offline',
-                  onTap: payableBill == null
-                      ? () => onTabChange(1)
-                      : () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => withResidentFinance(
-                              context,
-                              OfflinePaymentScreen(bill: payableBill),
+                  ),
+                  _QuickAction(
+                    icon: Icons.account_balance_outlined,
+                    label: 'Submit Offline',
+                    onTap: flatPayableBill == null
+                        ? () => onTabChange(1)
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => withResidentFinance(
+                                context,
+                                OfflinePaymentScreen(bill: flatPayableBill),
+                              ),
                             ),
                           ),
-                        ),
-                ),
+                  ),
+                ],
                 _QuickAction(
                   icon: Icons.history_outlined,
                   label: 'Payment History',
@@ -190,10 +262,12 @@ class ResidentDashboardScreen extends StatelessWidget {
                 onRetry: state.retryBills,
               )
             else if (recentBills.isEmpty)
-              const EmptyStateView(
+              EmptyStateView(
                 icon: Icons.receipt_long_outlined,
                 title: 'No Bills Found',
-                message: 'Bills for your flat will appear here when issued.',
+                message: isShopOwnerOnly
+                    ? 'Bills for your shops will appear here when issued.'
+                    : 'Bills for your flat will appear here when issued.',
               )
             else
               for (final bill in recentBills.take(3))
@@ -222,45 +296,49 @@ class ResidentDashboardScreen extends StatelessWidget {
                 onRetry: state.retryPayments,
               )
             else if (recentPayments.isEmpty)
-              const EmptyStateView(
+              EmptyStateView(
                 icon: Icons.payments_outlined,
                 title: 'No Payments Yet',
-                message: 'Payment submissions for your flat will appear here.',
+                message: isShopOwnerOnly
+                    ? 'Payment submissions for your shops will appear here.'
+                    : 'Payment submissions for your flat will appear here.',
               )
             else
               for (final payment in recentPayments.take(3))
                 _RecentPaymentTile(payment: payment),
-            const SizedBox(height: 20),
-            _SectionHeader(title: 'My Flat'),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    membership.societyName,
-                    style: const TextStyle(
-                      color: AppColors.navy,
-                      fontWeight: FontWeight.w700,
+            if (!isShopOwnerOnly) ...[
+              const SizedBox(height: 20),
+              const _SectionHeader(title: 'My Flat'),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      membership.societyName,
+                      style: const TextStyle(
+                        color: AppColors.navy,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                  if (flatDetails.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(flatDetails),
+                    if (flatDetails.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(flatDetails),
+                    ],
+                    if (flat?.parkingNumber != null) ...[
+                      const SizedBox(height: 4),
+                      Text('Parking ${flat!.parkingNumber}'),
+                    ],
                   ],
-                  if (flat?.parkingNumber != null) ...[
-                    const SizedBox(height: 4),
-                    Text('Parking ${flat!.parkingNumber}'),
-                  ],
-                ],
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -270,6 +348,7 @@ class ResidentDashboardScreen extends StatelessWidget {
 
 class _OutstandingCard extends StatelessWidget {
   const _OutstandingCard({
+    this.title = 'TOTAL OUTSTANDING DUES',
     required this.amount,
     required this.overdueAmount,
     required this.nextDueDate,
@@ -277,6 +356,7 @@ class _OutstandingCard extends StatelessWidget {
     required this.onViewBills,
   });
 
+  final String title;
   final double amount;
   final double overdueAmount;
   final DateTime? nextDueDate;
@@ -304,9 +384,9 @@ class _OutstandingCard extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'TOTAL OUTSTANDING DUES',
-          style: TextStyle(
+        Text(
+          title,
+          style: const TextStyle(
             color: Colors.white70,
             fontSize: 12,
             fontWeight: FontWeight.w600,
@@ -485,9 +565,16 @@ class _RecentBillTile extends StatelessWidget {
   Widget build(BuildContext context) => Card(
     margin: const EdgeInsets.only(bottom: 8),
     child: ListTile(
-      leading: const Icon(Icons.receipt_long_outlined, color: AppColors.blue),
+      leading: Icon(
+        bill.isShopBill ? Icons.storefront_outlined : Icons.receipt_long_outlined,
+        color: AppColors.blue,
+      ),
       title: Text('${bill.billNumber} · ${bill.billingPeriod}'),
-      subtitle: Text('Due ${AppFormatters.formatDate(bill.dueDate)}'),
+      subtitle: Text(
+        bill.isShopBill
+            ? '${bill.unitDisplayLabel} · Commercial · Due ${AppFormatters.formatDate(bill.dueDate)}'
+            : 'Due ${AppFormatters.formatDate(bill.dueDate)}',
+      ),
       trailing: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -516,7 +603,9 @@ class _RecentPaymentTile extends StatelessWidget {
       leading: const Icon(Icons.payments_outlined, color: AppColors.blue),
       title: Text(AppFormatters.formatCurrency(payment.amount)),
       subtitle: Text(
-        '${_paymentMethodLabel(payment)} · ${AppFormatters.formatDate(payment.createdAt)}',
+        payment.isShopPayment
+            ? '${payment.unitDisplayLabel} · Commercial · ${_paymentMethodLabel(payment)} · ${AppFormatters.formatDate(payment.createdAt)}'
+            : '${_paymentMethodLabel(payment)} · ${AppFormatters.formatDate(payment.createdAt)}',
       ),
       trailing: StatusBadge(status: payment.status),
     ),
@@ -526,4 +615,269 @@ class _RecentPaymentTile extends StatelessWidget {
 String _paymentMethodLabel(FinancePayment payment) {
   final mode = payment.offlineMode?.replaceAll('_', ' ');
   return mode == null || mode.isEmpty ? payment.paymentMethod : mode;
+}
+
+List<ShopDashboardCard> _resolveShopCards({
+  required FinanceDashboard dashboard,
+  required List<FinanceShop> shops,
+  required SocietyMembership membership,
+  required List<FinanceBill> allBills,
+}) {
+  if (dashboard.shops.isNotEmpty) return dashboard.shops;
+  final sourceShops = shops.isNotEmpty
+      ? shops
+      : membership.shops
+            .map(
+              (s) => FinanceShop(
+                id: s.id,
+                societyId: membership.societyId,
+                shopNumber: s.shopNumber,
+                shopName: s.shopName,
+                isActive: s.isActive,
+              ),
+            )
+            .toList(growable: false);
+  return sourceShops
+      .map((shop) {
+        final shopBills = allBills
+            .where((bill) => bill.shopId == shop.id)
+            .toList(growable: false);
+        final outstanding = shopBills
+            .where((bill) => bill.status != 'paid')
+            .fold<double>(0, (sum, bill) => sum + bill.totalAmount);
+        final current =
+            shopBills.cast<FinanceBill?>().firstWhere(
+              (b) => b?.status != 'paid',
+              orElse: () => null,
+            ) ??
+            (shopBills.isEmpty ? null : shopBills.first);
+        return ShopDashboardCard(
+          shop: shop,
+          summary: FinanceUnitDashboardSummary(
+            billCount: shopBills.length,
+            billedAmount: shopBills.fold<double>(
+              0,
+              (sum, bill) => sum + bill.totalAmount,
+            ),
+            outstandingAmount: outstanding,
+            overdueCount: shopBills
+                .where((b) => b.status == 'overdue')
+                .length,
+            overdueAmount: shopBills
+                .where((b) => b.status == 'overdue')
+                .fold<double>(0, (sum, b) => sum + b.totalAmount),
+            collectedAmount: shopBills
+                .where((b) => b.status == 'paid')
+                .fold<double>(0, (sum, b) => sum + b.totalAmount),
+            pendingVerificationCount: 0,
+            pendingVerificationAmount: 0,
+          ),
+          currentBill: current,
+          recentBills: shopBills.take(5).toList(growable: false),
+        );
+      })
+      .toList(growable: false);
+}
+
+String _shopHeaderSubtitle(
+  List<ShopDashboardCard> cards,
+  SocietyMembership membership,
+) {
+  if (cards.length == 1) {
+    final s = cards.first.shop;
+    return [
+      'Shop ${s.shopNumber}',
+      if (s.shopName != null) s.shopName!,
+    ].join(' · ');
+  }
+  if (cards.isNotEmpty) {
+    return '${cards.length} Commercial Shops';
+  }
+  if (membership.shops.length == 1) {
+    return 'Shop ${membership.shops.first.shopNumber}';
+  }
+  if (membership.shops.isNotEmpty) {
+    return '${membership.shops.length} Commercial Shops';
+  }
+  return 'Commercial Shop Account';
+}
+
+class _ShopMaintenanceCard extends StatelessWidget {
+  const _ShopMaintenanceCard({
+    required this.card,
+    required this.shopBills,
+    required this.pendingBillIds,
+    required this.onPayBill,
+    required this.onOpenBill,
+  });
+
+  final ShopDashboardCard card;
+  final List<FinanceBill> shopBills;
+  final Set<String> pendingBillIds;
+  final ValueChanged<FinanceBill> onPayBill;
+  final ValueChanged<FinanceBill> onOpenBill;
+
+  @override
+  Widget build(BuildContext context) {
+    final payableBill = shopBills.cast<FinanceBill?>().firstWhere(
+      (bill) =>
+          (bill?.status == 'unpaid' || bill?.status == 'overdue') &&
+          !pendingBillIds.contains(bill?.id),
+      orElse: () => null,
+    );
+    final activeBill =
+        payableBill ??
+        (card.currentBill != null &&
+                (card.currentBill!.status != 'paid' || shopBills.isEmpty)
+            ? card.currentBill
+            : (shopBills.isNotEmpty ? shopBills.first : card.currentBill));
+    final hasPending =
+        activeBill != null && pendingBillIds.contains(activeBill.id);
+    final canPay =
+        payableBill != null &&
+        !pendingBillIds.contains(payableBill.id);
+    final billToPay = canPay ? payableBill : null;
+
+    final shop = card.shop;
+
+    final displayAmount = activeBill?.totalAmount ?? card.summary.outstandingAmount;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      elevation: 0,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: activeBill == null ? null : () => onOpenBill(activeBill),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.storefront_outlined,
+                    color: AppColors.navy,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      shop.displayLabel,
+                      style: const TextStyle(
+                        color: AppColors.navy,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    margin: const EdgeInsets.only(right: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.blueSoft,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Text(
+                      'Shop',
+                      style: TextStyle(
+                        color: AppColors.navy,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (activeBill != null)
+                    StatusBadge(
+                      status: hasPending
+                          ? 'pending_verification'
+                          : activeBill.status,
+                    ),
+                ],
+              ),
+              const Divider(height: 20, color: AppColors.border),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          activeBill == null
+                              ? 'Shop Maintenance'
+                              : activeBill.billingPeriod,
+                          style: const TextStyle(
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          activeBill == null
+                              ? (shop.isActive
+                                    ? 'No shop bill issued yet.'
+                                    : 'Shop inactive for billing.')
+                              : 'Bill ${activeBill.billNumber} · Due ${AppFormatters.formatDate(activeBill.dueDate)}',
+                          style: const TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      const Text(
+                        'Maintenance',
+                        style: TextStyle(
+                          color: AppColors.textSecondary,
+                          fontSize: 11,
+                        ),
+                      ),
+                      Text(
+                        AppFormatters.formatCurrency(displayAmount),
+                        style: const TextStyle(
+                          color: AppColors.navy,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              if (billToPay != null) ...[
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  height: 40,
+                  child: FilledButton(
+                    onPressed: () => onPayBill(billToPay),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.blue,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    child: Text('Pay Now · Shop ${shop.shopNumber}'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

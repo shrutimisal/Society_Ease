@@ -126,10 +126,23 @@ class _ReceiptDetailsScreenState extends State<ReceiptDetailsScreen> {
                         value: receipt.receiptNumber,
                       ),
                       _ReceiptRow(label: 'Bill Number', value: bill.billNumber),
-                      _ReceiptRow(
-                        label: 'Flat',
-                        value: membership.flatNumber ?? '—',
-                      ),
+                      if (receipt.isShopReceipt || bill.isShopBill) ...[
+                        const _ReceiptRow(
+                          label: 'Category',
+                          value: 'Commercial',
+                        ),
+                        _ReceiptRow(
+                          label: 'Shop',
+                          value: receipt.shopNumber != null
+                              ? receipt.unitDisplayLabel
+                              : bill.unitDisplayLabel,
+                        ),
+                      ] else
+                        _ReceiptRow(
+                          label: 'Flat',
+                          value:
+                              receipt.flatNumber ?? membership.flatNumber ?? '—',
+                        ),
                       _ReceiptRow(
                         label: 'Charge',
                         value: _chargeName(receipt.chargeType),

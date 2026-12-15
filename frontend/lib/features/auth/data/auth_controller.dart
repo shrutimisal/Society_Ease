@@ -76,7 +76,7 @@ class AuthController extends ChangeNotifier {
 
   Future<void> register({
     required String username,
-    required String invitationCode,
+    required String activationCode,
     required String password,
     required String confirmPassword,
   }) async {
@@ -86,7 +86,7 @@ class AuthController extends ChangeNotifier {
     try {
       _session = await _repository.register(
         username: username,
-        invitationCode: invitationCode,
+        activationCode: activationCode,
         password: password,
         confirmPassword: confirmPassword,
       );

@@ -17,9 +17,10 @@ const User = require('../src/modules/users/user.model');
 const Society = require('../src/modules/societies/society.model');
 const Flat = require('../src/modules/flats/flat.model');
 const Membership = require('../src/modules/memberships/membership.model');
+const Shop = require('../src/modules/shops/shop.model');
+const ShopProfile = require('../src/modules/shops/shopProfile.model');
 const AuditLog = require('../src/modules/audit/auditLog.model');
 const ResidentProfile = require('../src/modules/residentProfiles/residentProfile.model');
-const Invitation = require('../src/modules/invitations/invitation.model');
 const Payment = require('../src/modules/payments/payment.model');
 const {
   clearRevokedTokens,
@@ -28,13 +29,12 @@ const { createAuthRateLimiter } = require('../src/middleware/rateLimit.middlewar
 const adminService = require('../src/modules/admin/admin.service');
 const societyService = require('../src/modules/societies/society.service');
 const {
-  generateInvitationCode,
-  hashInvitationCode,
-} = require('../src/modules/invitations/invitation.utils');
+  generateActivationCode,
+  hashActivationCode,
+} = require('../src/modules/societies/activationCode.utils');
 const {
   JWT_ALGORITHM,
   JWT_ISSUER,
-  signInvitationToken,
 } = require('../src/utils/jwt');
 
 /**
@@ -47,9 +47,10 @@ const createInMemoryStore = () => {
     users: new Map(),
     societies: new Map(),
     flats: new Map(),
+    shops: new Map(),
     memberships: new Map(),
     residentProfiles: new Map(),
-    invitations: new Map(),
+    shopProfiles: new Map(),
     auditLogs: [],
   };
 
@@ -83,15 +84,27 @@ const createInMemoryStore = () => {
   const matchesQuery = (raw, query = {}) => {
     for (const [k, v] of Object.entries(query)) {
       if (v === undefined) continue;
+      if (k === '$or' && Array.isArray(v)) {
+        if (!v.some((branch) => matchesQuery(raw, branch))) return false;
+        continue;
+      }
+      const fieldVal = raw[k];
       if (v && typeof v === 'object' && !(v instanceof Date) && !v._bsontype) {
-        if (v.$gt !== undefined && !(raw[k] > v.$gt)) return false;
-        if (v.$ne !== undefined && String(raw[k]) === String(v.$ne)) return false;
-        if (v.$in !== undefined && !v.$in.some((value) => String(raw[k]) === String(value))) {
-          return false;
+        if (v.$gt !== undefined && !(fieldVal > v.$gt)) return false;
+        if (v.$ne !== undefined && String(fieldVal) === String(v.$ne)) return false;
+        if (v.$in !== undefined) {
+          const matched = Array.isArray(fieldVal)
+            ? fieldVal.some((item) =>
+                v.$in.some((value) => String(item) === String(value))
+              )
+            : v.$in.some((value) => String(fieldVal) === String(value));
+          if (!matched) return false;
         }
         continue;
       }
-      if (String(raw[k]) !== String(v)) {
+      if (Array.isArray(fieldVal)) {
+        if (!fieldVal.some((item) => String(item) === String(v))) return false;
+      } else if (String(fieldVal) !== String(v)) {
         return false;
       }
     }
@@ -136,6 +149,13 @@ const createInMemoryStore = () => {
     if (populates.includes('flat') && raw.flat) {
       const f = store.flats.get(String(raw.flat));
       if (f) doc.set('flat', Flat.hydrate({ ...f }), { strict: false });
+    }
+    if (populates.includes('shops') && Array.isArray(raw.shops) && raw.shops.length > 0) {
+      const hydratedShops = raw.shops
+        .map((shopId) => store.shops.get(String(shopId)))
+        .filter(Boolean)
+        .map((s) => Shop.hydrate({ ...s }));
+      doc.set('shops', hydratedShops, { strict: false });
     }
     return doc;
   };
@@ -213,7 +233,7 @@ const createInMemoryStore = () => {
             if (matchesQuery(raw, query)) {
               const society = Society.hydrate({ ...raw });
               society.set('activationCodeHash', raw.activationCodeHash);
-              return society;
+              return attachSave(society, store.societies, Society.schema);
             }
           }
           return null;
@@ -283,36 +303,67 @@ const createInMemoryStore = () => {
           return null;
         })
       );
-      mock.method(Invitation, 'findOne', (query = {}) =>
+      mock.method(Shop, 'find', (query = {}) =>
+        makeChain(() =>
+          [...store.shops.values()].filter((raw) => matchesQuery(raw, query))
+        )
+      );
+      mock.method(Shop, 'findOne', (query = {}) =>
         makeChain(() => {
-          for (const raw of store.invitations.values()) {
-            if (matchesQuery(raw, query)) return Invitation.hydrate({ ...raw });
+          for (const raw of store.shops.values()) {
+            if (matchesQuery(raw, query)) return Shop.hydrate({ ...raw });
           }
           return null;
         })
       );
-      mock.method(Invitation, 'findOneAndUpdate', (query = {}, update = {}) =>
-        makeChain(() => {
-          for (const raw of store.invitations.values()) {
-            if (!matchesQuery(raw, query)) continue;
-            Object.assign(raw, update.$set || update);
-            return Invitation.hydrate({ ...raw });
-          }
-          return null;
-        })
-      );
-      mock.method(Invitation, 'create', async (documents) => {
-        const inputs = Array.isArray(documents) ? documents : [documents];
+      mock.method(Shop, 'insertMany', async (documents) => {
         const inserted = [];
-        for (const input of inputs) {
-          const doc = new Invitation(input);
+        for (const input of documents) {
+          const doc = new Shop(input);
           await doc.validate();
           const raw = doc.toObject({ transform: false });
-          store.invitations.set(String(raw._id), raw);
-          inserted.push(Invitation.hydrate({ ...raw }));
+          store.shops.set(String(raw._id), raw);
+          inserted.push(Shop.hydrate({ ...raw }));
         }
-        return Array.isArray(documents) ? inserted : inserted[0];
+        return inserted;
       });
+      mock.method(ShopProfile, 'exists', async (query = {}) =>
+        [...store.shopProfiles.values()].some((raw) => matchesQuery(raw, query))
+      );
+      mock.method(ShopProfile, 'find', (query = {}) =>
+        makeChain(() =>
+          [...store.shopProfiles.values()].filter((raw) => matchesQuery(raw, query))
+        )
+      );
+      mock.method(ShopProfile, 'insertMany', async (documents) => {
+        const inserted = [];
+        for (const input of documents) {
+          const doc = new ShopProfile(input);
+          await doc.validate();
+          const raw = doc.toObject({ transform: false });
+          store.shopProfiles.set(String(raw._id), raw);
+          inserted.push(ShopProfile.hydrate({ ...raw }));
+        }
+        return inserted;
+      });
+      mock.method(ShopProfile, 'findOne', (query = {}) =>
+        makeChain(() => {
+          for (const raw of store.shopProfiles.values()) {
+            if (matchesQuery(raw, query)) return ShopProfile.hydrate({ ...raw });
+          }
+          return null;
+        })
+      );
+      mock.method(ShopProfile, 'findOneAndUpdate', (query = {}, update = {}) =>
+        makeChain(() => {
+          for (const raw of store.shopProfiles.values()) {
+            if (!matchesQuery(raw, query)) continue;
+            Object.assign(raw, update.$set || update);
+            return ShopProfile.hydrate({ ...raw });
+          }
+          return null;
+        })
+      );
       let transactionTail = Promise.resolve();
       mock.method(mongoose, 'startSession', async () => ({
         async withTransaction(operation) {
@@ -326,9 +377,10 @@ const createInMemoryStore = () => {
             [
               'users',
               'flats',
+              'shops',
               'memberships',
               'residentProfiles',
-              'invitations',
+              'shopProfiles',
             ].map(
               (name) => [
                 name,
@@ -481,22 +533,30 @@ const createInMemoryStore = () => {
     seedSociety(overrides = {}) {
       const id = new mongoose.Types.ObjectId();
       const activationCode =
-        overrides.activationCode || generateInvitationCode();
+        overrides.activationCode === undefined
+          ? generateActivationCode()
+          : overrides.activationCode;
 
       const raw = {
         _id: id,
         name: overrides.name || 'Greenfield Heights CHS',
         code: overrides.code || 'ABC',
         wings: overrides.wings || ['A', 'B'],
-        registrationNumber: overrides.registrationNumber || 'REG-001',
+        registrationNumber:
+          overrides.registrationNumber !== undefined
+            ? overrides.registrationNumber
+            : null,
         address: 'Plot 12, Sector 19',
         city: 'Navi Mumbai',
         state: 'Maharashtra',
         pincode: '400705',
         totalWings: 2,
         isActive: overrides.isActive ?? true,
-        activationCodeHash: hashInvitationCode(activationCode),
-        activationCodeEnabled: overrides.activationCodeEnabled ?? true,
+        activationCodeHash: activationCode
+          ? hashActivationCode(activationCode)
+          : null,
+        activationCodeEnabled:
+          overrides.activationCodeEnabled ?? Boolean(activationCode),
       };
 
       store.societies.set(String(id), raw);
@@ -516,41 +576,69 @@ const createInMemoryStore = () => {
       store.flats.set(String(id), raw);
       return raw;
     },
-    seedResidentProfile({ societyId, flatId, username = 'A-101-ABC' }) {
+    seedShop(societyId, overrides = {}) {
+      const id = new mongoose.Types.ObjectId();
+      const raw = {
+        _id: id,
+        society: societyId,
+        shopNumber: overrides.shopNumber || 'S-01',
+        shopName: overrides.shopName ?? 'Shop One',
+        isActive: overrides.isActive ?? true,
+      };
+      store.shops.set(String(id), raw);
+      return raw;
+    },
+    seedShopProfile({
+      societyId,
+      shopIds,
+      username = 'SHOP-S01-ABC',
+      ownerName = 'Shop Owner One',
+      assignedMembershipRole = 'shop_owner',
+      status = 'eligible',
+    }) {
       const profileId = new mongoose.Types.ObjectId();
-      const code = generateInvitationCode();
-      const invitationId = new mongoose.Types.ObjectId();
+      const profile = {
+        _id: profileId,
+        society: societyId,
+        shops: shopIds,
+        username,
+        assignedMembershipRole,
+        ownerName,
+        status,
+        user: null,
+      };
+      store.shopProfiles.set(String(profileId), profile);
+      return profile;
+    },
+    seedResidentProfile({
+      societyId,
+      flatId,
+      username = 'A-101-ABC',
+      status = 'eligible',
+    }) {
+      const profileId = new mongoose.Types.ObjectId();
       const profile = {
         _id: profileId,
         society: societyId,
         flat: flatId,
         username,
         residentName: 'Resident One',
-        status: 'eligible',
+        status,
         user: null,
       };
-      const invitation = {
-        _id: invitationId,
-        profile: profileId,
-        society: societyId,
-        flat: flatId,
-        codeHash: hashInvitationCode(code),
-        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
-        revokedAt: null,
-        consumedAt: null,
-      };
       store.residentProfiles.set(String(profileId), profile);
-      store.invitations.set(String(invitationId), invitation);
-      return { profile, invitation, code };
+      return { profile };
     },
     async seedUserAndMembership({
       email,
       username,
       fullName = 'Seeded User',
       role = 'resident',
+      roles,
       status = 'active',
       societyId,
       flatId = null,
+      shopIds = [],
       isActive = true,
       password = 'Password123',
     }) {
@@ -577,9 +665,10 @@ const createInMemoryStore = () => {
           user: userId,
           society: societyId,
           flat: flatId,
+          shops: shopIds,
           role,
+          roles: roles || [role],
           status,
-          invitedBy: null,
           approvedBy: status === 'active' ? new mongoose.Types.ObjectId() : null,
           activatedAt: status === 'active' ? new Date() : null,
           createdAt: new Date(),
@@ -623,9 +712,10 @@ describe('[Unit] Phase 3 Authentication & Authorization Tests', () => {
     db.store.users.clear();
     db.store.societies.clear();
     db.store.flats.clear();
+    db.store.shops.clear();
     db.store.memberships.clear();
     db.store.residentProfiles.clear();
-    db.store.invitations.clear();
+    db.store.shopProfiles.clear();
     db.store.auditLogs.length = 0;
     clearRevokedTokens();
   });
@@ -647,30 +737,21 @@ describe('[Unit] Phase 3 Authentication & Authorization Tests', () => {
     return { status: res.status, headers: res.headers, body: json };
   };
 
-  const issueInvitation = ({ email, societyId, flatId = null, role = 'resident' }) =>
-    signInvitationToken({
-      email,
-      societyId: String(societyId),
-      flatId: flatId ? String(flatId) : null,
-      role,
-      invitedBy: String(new mongoose.Types.ObjectId()),
-    }).token;
-
-  test('activates the assigned flat once, consumes its invitation, and supports username login', async () => {
+  test('activates the assigned flat once with society activation code and supports username login', async () => {
     const society = db.seedSociety();
     const flat = db.seedFlat(society._id);
     const { profile } = db.seedResidentProfile({
-  societyId: society._id,
-  flatId: flat._id,
-});
-const code = society.activationCode;
+      societyId: society._id,
+      flatId: flat._id,
+    });
+    const code = society.activationCode;
     profile.assignedMembershipRole = 'treasurer';
 
     const invalidCombination = await api('/api/v1/auth/register', {
       method: 'POST',
       body: {
         username: 'A-102-ABC',
-        invitationCode: code,
+        activationCode: code,
         password: 'StrongPassword1',
         confirmPassword: 'StrongPassword1',
       },
@@ -681,7 +762,7 @@ const code = society.activationCode;
       method: 'POST',
       body: {
         username: profile.username,
-        invitationCode: generateInvitationCode(),
+        activationCode: generateActivationCode(),
         password: 'StrongPassword1',
         confirmPassword: 'StrongPassword1',
       },
@@ -692,7 +773,7 @@ const code = society.activationCode;
       method: 'POST',
       body: {
         username: profile.username,
-        invitationCode: code,
+        activationCode: code,
         password: 'StrongPassword1',
         confirmPassword: 'StrongPassword1',
       },
@@ -730,15 +811,15 @@ const code = society.activationCode;
     );
     assert.strictEqual(db.store.auditLogs[0].action, 'RESIDENT_ACCOUNT_ACTIVATED');
     assert.strictEqual(
-  db.store.auditLogs[0].metadata.activationMode,
-  'society_code'
-);
+      db.store.auditLogs[0].metadata.activationMode,
+      'society_code'
+    );
 
     const reusedCode = await api('/api/v1/auth/register', {
       method: 'POST',
       body: {
         username: profile.username,
-        invitationCode: code,
+        activationCode: code,
         password: 'AnotherPassword1',
         confirmPassword: 'AnotherPassword1',
       },
@@ -803,7 +884,7 @@ for (const [index, profile] of imported.profiles.entries()) {
     method: 'POST',
     body: {
       username: profile.username,
-      invitationCode: code,
+      activationCode: code,
       password: 'StrongPassword1',
       confirmPassword: 'StrongPassword1',
     },
@@ -872,7 +953,7 @@ const code = society.activationCode;
         method: 'POST',
         body: {
           username: profile.username,
-          invitationCode: code,
+          activationCode: code,
           password: 'StrongPassword1',
           confirmPassword: 'StrongPassword1',
         },
@@ -887,13 +968,20 @@ const code = society.activationCode;
     assert.strictEqual(db.store.memberships.size, 1);
   });
 
-  test('rejects invalid or disabled society activation codes', async () => {
+  test('rejects invalid, wrong, or disabled society activation codes and suspended profiles', async () => {
   const society = db.seedSociety();
   const flat = db.seedFlat(society._id);
+  const flat2 = db.seedFlat(society._id, { flatNumber: '102' });
 
   const { profile } = db.seedResidentProfile({
     societyId: society._id,
     flatId: flat._id,
+  });
+  const { profile: suspendedProfile } = db.seedResidentProfile({
+    societyId: society._id,
+    flatId: flat2._id,
+    username: 'A-102-ABC',
+    status: 'suspended',
   });
 
   // Incorrect society activation code
@@ -901,13 +989,25 @@ const code = society.activationCode;
     method: 'POST',
     body: {
       username: profile.username,
-      invitationCode: generateInvitationCode(),
+      activationCode: generateActivationCode(),
       password: 'StrongPassword1',
       confirmPassword: 'StrongPassword1',
     },
   });
 
   assert.strictEqual(wrongCode.status, 401);
+
+  // Suspended profile cannot be activated even with valid society activation code
+  const suspendedAttempt = await api('/api/v1/auth/register', {
+    method: 'POST',
+    body: {
+      username: suspendedProfile.username,
+      activationCode: society.activationCode,
+      password: 'StrongPassword1',
+      confirmPassword: 'StrongPassword1',
+    },
+  });
+  assert.strictEqual(suspendedAttempt.status, 401);
 
   // Disable the society activation code
   db.store.societies.get(String(society._id)).activationCodeEnabled = false;
@@ -916,7 +1016,7 @@ const code = society.activationCode;
     method: 'POST',
     body: {
       username: profile.username,
-      invitationCode: society.activationCode,
+      activationCode: society.activationCode,
       password: 'StrongPassword1',
       confirmPassword: 'StrongPassword1',
     },
@@ -996,87 +1096,115 @@ const code = society.activationCode;
     );
   });
 
-  test('registers a new user, hashes password, returns safe DTO, and blocks duplicate email', async () => {
+  test('registers via society activation code, hashes password, returns safe DTO, and rejects reuse or legacy invitation tokens', async () => {
     const society = db.seedSociety();
     const flat = db.seedFlat(society._id);
-    const invitationToken = issueInvitation({
-      email: 'Aarav.Patel@Example.COM',
+    const { profile } = db.seedResidentProfile({
       societyId: society._id,
       flatId: flat._id,
+      username: 'A-101-ABC',
     });
 
     const res = await api('/api/v1/auth/register', {
       method: 'POST',
       body: {
-        fullName: 'Aarav Patel',
-        email: 'Aarav.Patel@Example.COM',
-        phone: '+91 98201 11223',
+        username: 'a-101-abc',
+        activationCode: society.activationCode,
         password: 'StrongPassword1',
-        invitationToken,
+        confirmPassword: 'StrongPassword1',
       },
     });
 
     assert.strictEqual(res.status, 201);
     assert.strictEqual(res.body.success, true);
     assert.ok(res.body.data.accessToken);
-    assert.strictEqual(res.body.data.user.email, 'aarav.patel@example.com');
+    assert.strictEqual(res.body.data.user.username, 'A-101-ABC');
     assert.strictEqual(res.body.data.user.passwordHash, undefined);
-    // Self-signup membership MUST start as resident + invited
+    assert.strictEqual(JSON.stringify(res.body).includes('activationCode'), false);
     assert.strictEqual(res.body.data.membership.role, 'resident');
-    assert.strictEqual(res.body.data.membership.status, 'invited');
+    assert.strictEqual(res.body.data.membership.status, 'active');
 
     // Stored hash must not equal plain text
     const storedUser = db.store.users.get(res.body.data.user.id);
     assert.ok(storedUser.passwordHash.startsWith('$2'));
     assert.notStrictEqual(storedUser.passwordHash, 'StrongPassword1');
 
-    // Duplicate email rejected with 409
+    // Re-activating same profile rejected
     const dupRes = await api('/api/v1/auth/register', {
       method: 'POST',
       body: {
-        fullName: 'Duplicate User',
-        email: 'aarav.patel@example.com',
-        phone: '+91 98201 11223',
+        username: 'A-101-ABC',
+        activationCode: society.activationCode,
         password: 'StrongPassword1',
-        invitationToken,
+        confirmPassword: 'StrongPassword1',
       },
     });
-    assert.strictEqual(dupRes.status, 409);
+    assert.strictEqual(dupRes.status, 401);
+
+    // Legacy email + invitationToken payload is rejected
+    const legacyTokenReg = await api('/api/v1/auth/register', {
+      method: 'POST',
+      body: {
+        fullName: 'Legacy User',
+        email: 'legacy@example.com',
+        phone: '+91 98201 11223',
+        password: 'StrongPassword1',
+        invitationToken: 'legacy.jwt.token',
+      },
+    });
+    assert.strictEqual(legacyTokenReg.status, 400);
   });
 
-  test('requires an invitation and rejects client-selected society or flat', async () => {
+  test('requires society activation code and rejects client-selected society, flat, shops, or removed invitation routes', async () => {
     const society = db.seedSociety();
     const flat = db.seedFlat(society._id);
-    const registration = {
-      fullName: 'Uninvited Resident',
-      email: 'uninvited@example.com',
-      phone: '+91 98201 11223',
-      password: 'StrongPassword1',
-    };
+    const { user: adminUser } = await db.seedUserAndMembership({
+      email: 'route-admin@example.com',
+      societyId: society._id,
+      role: 'admin',
+      status: 'active',
+    });
+    const loginRes = await api('/api/v1/auth/login', {
+      method: 'POST',
+      body: { email: 'route-admin@example.com', password: 'Password123' },
+    });
+    const adminToken = loginRes.body.data.accessToken;
+    const removedInviteRoute = await api(
+      `/api/v1/societies/${society._id}/members/invitations?role=admin`,
+      {
+        method: 'POST',
+        token: adminToken,
+        body: { email: 'removed@example.com', role: 'resident' },
+      }
+    );
+    assert.strictEqual(removedInviteRoute.status, 404);
 
     const publicRegistration = await api('/api/v1/auth/register', {
       method: 'POST',
-      body: registration,
+      body: {
+        username: 'A-101-ABC',
+        password: 'StrongPassword1',
+        confirmPassword: 'StrongPassword1',
+      },
     });
-    assert.strictEqual(publicRegistration.status, 403);
-    assert.match(publicRegistration.body.message, /invitation is required/i);
+    assert.strictEqual(publicRegistration.status, 400);
+    assert.match(publicRegistration.body.message, /activation code is required/i);
 
     const clientSelectedFlat = await api('/api/v1/auth/register', {
       method: 'POST',
       body: {
-        ...registration,
-        invitationToken: issueInvitation({
-          email: registration.email,
-          societyId: society._id,
-          flatId: flat._id,
-        }),
+        username: 'A-101-ABC',
+        activationCode: society.activationCode,
+        password: 'StrongPassword1',
+        confirmPassword: 'StrongPassword1',
         societyId: String(society._id),
         flatId: String(flat._id),
       },
     });
     assert.strictEqual(clientSelectedFlat.status, 400);
-    assert.match(clientSelectedFlat.body.message, /cannot specify societyId or flatId/i);
-    assert.strictEqual(db.store.users.size, 0);
+    assert.match(clientSelectedFlat.body.message, /cannot specify society, flat, or shop/i);
+    assert.strictEqual(db.store.users.size, 1);
+    assert.ok(adminUser);
   });
 
   test('prevents residents from assigning themselves Treasurer, Secretary, Admin, or active status on registration', async () => {
@@ -1086,16 +1214,16 @@ const code = society.activationCode;
       { role: 'treasurer' },
       { role: 'secretary' },
       { role: 'admin' },
+      { roles: ['resident', 'treasurer'] },
       { status: 'active' },
     ]) {
       const res = await api('/api/v1/auth/register', {
         method: 'POST',
         body: {
-          fullName: 'Escalation Attempt',
-          email: `attacker_${Object.keys(forbiddenPayload)[0]}@example.com`,
-          phone: '+91 98201 99999',
+          username: 'A-101-ABC',
+          activationCode: society.activationCode,
           password: 'Password123',
-          societyId: String(society._id),
+          confirmPassword: 'Password123',
           ...forbiddenPayload,
         },
       });
@@ -1253,7 +1381,7 @@ const code = society.activationCode;
     });
     const tokenA = loginA.body.data.accessToken;
 
-    // Society A admin CANNOT access Society B membership, members, or invite endpoints
+    // Society A admin CANNOT access Society B membership, members, or update endpoints
     const crossMembership = await api(
       `/api/v1/societies/${societyB._id}/membership`,
       { token: tokenA }
@@ -1266,25 +1394,24 @@ const code = society.activationCode;
     );
     assert.strictEqual(crossMembers.status, 403);
 
-    const crossInvite = await api(
-      `/api/v1/societies/${societyB._id}/members/invitations`,
+    const crossPatch = await api(
+      `/api/v1/societies/${societyB._id}/members/${new mongoose.Types.ObjectId()}`,
       {
-        method: 'POST',
+        method: 'PATCH',
         token: tokenA,
-        body: { email: 'someone@example.com', role: 'resident' },
+        body: { status: 'active' },
       }
     );
-    assert.strictEqual(crossInvite.status, 403);
+    assert.strictEqual(crossPatch.status, 403);
 
     // Mismatched societyId in body/query for own society route is rejected as scope violation
     const scopeMismatch = await api(
-      `/api/v1/societies/${societyA._id}/members/invitations`,
+      `/api/v1/societies/${societyA._id}/members/${new mongoose.Types.ObjectId()}`,
       {
-        method: 'POST',
+        method: 'PATCH',
         token: tokenA,
         body: {
-          email: 'someone@example.com',
-          role: 'resident',
+          status: 'active',
           societyId: String(societyB._id),
         },
       }
@@ -1296,6 +1423,8 @@ const code = society.activationCode;
   test('enforces role-based permissions across resident, treasurer, secretary, and admin', async () => {
     const society = db.seedSociety();
     const flat = db.seedFlat(society._id);
+    const flat2 = db.seedFlat(society._id, { flatNumber: '102' });
+    const shop = db.seedShop(society._id, { shopNumber: 'S-50', shopName: 'Plaza' });
 
     await db.seedUserAndMembership({
       email: 'admin@example.com',
@@ -1322,9 +1451,19 @@ const code = society.activationCode;
       status: 'active',
       flatId: flat._id,
     });
-    await db.seedUserAndMembership({
-      email: 'registered.no.society@example.com',
-      societyId: null,
+    const { membership: pendingMembership } = await db.seedUserAndMembership({
+      email: 'pending.member@example.com',
+      societyId: society._id,
+      role: 'resident',
+      status: 'invited',
+      flatId: flat2._id,
+    });
+    const { membership: suspendedMembership } = await db.seedUserAndMembership({
+      email: 'suspended.member@example.com',
+      societyId: society._id,
+      role: 'resident',
+      status: 'suspended',
+      flatId: flat2._id,
     });
 
     const loginAs = async (email) => {
@@ -1340,23 +1479,13 @@ const code = society.activationCode;
     const secretaryToken = await loginAs('secretary@example.com');
     const residentToken = await loginAs('resident@example.com');
 
-    // Resident can read own membership, cannot list members or invite or update roles
+    // Resident can read own membership, cannot list members or mutate roles
     assert.strictEqual(
       (await api(`/api/v1/societies/${society._id}/membership`, { token: residentToken })).status,
       200
     );
     assert.strictEqual(
       (await api(`/api/v1/societies/${society._id}/members`, { token: residentToken })).status,
-      403
-    );
-    assert.strictEqual(
-      (
-        await api(`/api/v1/societies/${society._id}/members/invitations`, {
-          method: 'POST',
-          token: residentToken,
-          body: { email: 'registered.no.society@example.com', role: 'treasurer' },
-        })
-      ).status,
       403
     );
     assert.strictEqual(
@@ -1373,7 +1502,7 @@ const code = society.activationCode;
       403
     );
 
-    // Treasurer and Secretary can view members, cannot invite or mutate roles
+    // Treasurer and Secretary can view members, cannot mutate roles
     assert.strictEqual(
       (await api(`/api/v1/societies/${society._id}/members`, { token: treasurerToken })).status,
       200
@@ -1384,38 +1513,21 @@ const code = society.activationCode;
     );
     assert.strictEqual(
       (
-        await api(`/api/v1/societies/${society._id}/members/invitations`, {
-          method: 'POST',
-          token: secretaryToken,
-          body: { email: 'registered.no.society@example.com', role: 'resident' },
-        })
+        await api(
+          `/api/v1/societies/${society._id}/members/${residentMembership._id}`,
+          {
+            method: 'PATCH',
+            token: secretaryToken,
+            body: { role: 'treasurer' },
+          }
+        )
       ).status,
       403
     );
 
-    // Admin invites existing registered user -> creates 'invited' membership
-    const inviteExisting = await api(
-      `/api/v1/societies/${society._id}/members/invitations`,
-      {
-        method: 'POST',
-        token: adminToken,
-        body: {
-          email: 'registered.no.society@example.com',
-          role: 'treasurer',
-          flatId: String(flat._id),
-        },
-      }
-    );
-    assert.strictEqual(inviteExisting.status, 201);
-    assert.strictEqual(inviteExisting.body.data.invitationType, 'membership_created');
-    assert.strictEqual(inviteExisting.body.data.membership.status, 'invited');
-    assert.strictEqual(inviteExisting.body.data.membership.role, 'treasurer');
-
-    const invitedMembershipId = inviteExisting.body.data.membership.id;
-
-    // Admin activates membership -> becomes active with approvedBy & activatedAt
+    // Admin activates invited membership -> becomes active with approvedBy & activatedAt
     const activateRes = await api(
-      `/api/v1/societies/${society._id}/members/${invitedMembershipId}`,
+      `/api/v1/societies/${society._id}/members/${pendingMembership._id}`,
       {
         method: 'PATCH',
         token: adminToken,
@@ -1427,39 +1539,26 @@ const code = society.activationCode;
     assert.ok(activateRes.body.data.membership.approvedBy);
     assert.ok(activateRes.body.data.membership.activatedAt);
 
-    // Admin invites unregistered user -> returns invitationToken, user registers via token
-    const inviteNew = await api(
-      `/api/v1/societies/${society._id}/members/invitations`,
+    // Suspended membership cannot be used to activate or attach units
+    const suspendedActivate = await api(
+      `/api/v1/societies/${society._id}/members/${suspendedMembership._id}`,
       {
-        method: 'POST',
+        method: 'PATCH',
         token: adminToken,
-        body: {
-          email: 'brand.new@example.com',
-          role: 'secretary',
-        },
+        body: { status: 'active' },
       }
     );
-    assert.strictEqual(inviteNew.status, 201);
-    assert.strictEqual(
-      inviteNew.body.data.invitationType,
-      'registration_required'
-    );
-    const invitationToken = inviteNew.body.data.invitationToken;
-    assert.ok(invitationToken);
+    assert.strictEqual(suspendedActivate.status, 409);
 
-    const registerWithInvite = await api('/api/v1/auth/register', {
-      method: 'POST',
-      body: {
-        fullName: 'New Secretary',
-        email: 'brand.new@example.com',
-        phone: '+91 98201 55555',
-        password: 'Password123',
-        invitationToken,
-      },
-    });
-    assert.strictEqual(registerWithInvite.status, 201);
-    assert.strictEqual(registerWithInvite.body.data.membership.role, 'secretary');
-    assert.strictEqual(registerWithInvite.body.data.membership.status, 'invited');
+    const suspendedAttachShop = await api(
+      `/api/v1/societies/${society._id}/members/${suspendedMembership._id}`,
+      {
+        method: 'PATCH',
+        token: adminToken,
+        body: { shopIds: [String(shop._id)] },
+      }
+    );
+    assert.strictEqual(suspendedAttachShop.status, 409);
   });
 
   test('preserves assigned committee roles when a society admin updates only a flat', async () => {
@@ -1541,6 +1640,576 @@ const code = society.activationCode;
       response.body.message,
       'Treasurers cannot verify their own payments'
     );
+  });
+
+  test('activates shop-only owner via society code and enforces shop-scoped access', async () => {
+    const society = db.seedSociety();
+    const shop1 = db.seedShop(society._id, { shopNumber: 'S-01', shopName: 'Alpha Mart' });
+    const shop2 = db.seedShop(society._id, { shopNumber: 'S-02', shopName: 'Beta Salon' });
+    const foreignShop = db.seedShop(society._id, { shopNumber: 'S-03', shopName: 'Other Store' });
+    const profile = db.seedShopProfile({
+      societyId: society._id,
+      shopIds: [shop1._id, shop2._id],
+      username: 'SHOP-S01-ABC',
+      ownerName: 'Meera Nair',
+    });
+
+    const activation = await api('/api/v1/auth/register', {
+      method: 'POST',
+      body: {
+        username: profile.username,
+        activationCode: society.activationCode,
+        password: 'StrongPassword1',
+        confirmPassword: 'StrongPassword1',
+      },
+    });
+    assert.strictEqual(activation.status, 201);
+    assert.strictEqual(activation.body.data.membership.role, 'shop_owner');
+    assert.strictEqual(activation.body.data.membership.flatId, null);
+    assert.deepStrictEqual(
+      activation.body.data.membership.dashboardPermissions,
+      ['shop_owner']
+    );
+    assert.strictEqual(activation.body.data.membership.shopIds.length, 2);
+    assert.strictEqual(activation.body.data.membership.shops.length, 2);
+
+    const token = activation.body.data.accessToken;
+    const shopsRes = await api(
+      `/api/v1/societies/${society._id}/shops?role=shop_owner`,
+      { token }
+    );
+    assert.strictEqual(shopsRes.status, 200);
+    assert.deepStrictEqual(
+      shopsRes.body.data.shops.map((s) => s.shopNumber),
+      ['S-01', 'S-02']
+    );
+
+    const forbiddenShop = await api(
+      `/api/v1/societies/${society._id}/shops/${foreignShop._id}?role=shop_owner`,
+      { token }
+    );
+    assert.strictEqual(forbiddenShop.status, 404);
+  });
+
+  test('dual-unit resident (flat + multiple shops) retains resident dashboard without shop_owner switch and isolates foreign shops', async () => {
+    const society = db.seedSociety();
+    const flat = db.seedFlat(society._id, { wing: 'A', flatNumber: '101' });
+    const shop1 = db.seedShop(society._id, { shopNumber: 'S-11', shopName: 'Chemists' });
+    const shop2 = db.seedShop(society._id, { shopNumber: 'S-12', shopName: 'Dairy' });
+    const foreignShop = db.seedShop(society._id, { shopNumber: 'S-99', shopName: 'Foreign' });
+
+    await db.seedUserAndMembership({
+      email: 'dual.owner@example.com',
+      societyId: society._id,
+      flatId: flat._id,
+      shopIds: [shop1._id, shop2._id],
+      role: 'resident',
+      roles: ['resident'],
+      status: 'active',
+    });
+
+    const login = await api('/api/v1/auth/login', {
+      method: 'POST',
+      body: {
+        email: 'dual.owner@example.com',
+        password: 'Password123',
+      },
+    });
+    assert.strictEqual(login.status, 200);
+    const membership = login.body.data.memberships[0];
+    assert.strictEqual(membership.flatId, String(flat._id));
+    assert.strictEqual(membership.shopIds.length, 2);
+    assert.deepStrictEqual(membership.dashboardPermissions, ['resident']);
+
+    const token = login.body.data.accessToken;
+    const ownShops = await api(
+      `/api/v1/societies/${society._id}/shops?role=resident`,
+      { token }
+    );
+    assert.strictEqual(ownShops.status, 200);
+    assert.deepStrictEqual(
+      ownShops.body.data.shops.map((s) => s.shopNumber),
+      ['S-11', 'S-12']
+    );
+
+    const otherShop = await api(
+      `/api/v1/societies/${society._id}/shops/${foreignShop._id}?role=resident`,
+      { token }
+    );
+    assert.strictEqual(otherShop.status, 404);
+
+    const blockedShopRoleDash = await api(
+      `/api/v1/societies/${society._id}/dashboard?role=shop_owner`,
+      { token }
+    );
+    assert.strictEqual(blockedShopRoleDash.status, 403);
+  });
+
+  test('blocks cross-society shop assignment, invalid role-unit updates, and dual-unit shop_owner switch via HTTP', async () => {
+    const societyA = db.seedSociety({ code: 'SOCA' });
+    const societyB = db.seedSociety({ code: 'SOCB' });
+    const flatA = db.seedFlat(societyA._id, { wing: 'A', flatNumber: '101' });
+    const shopA1 = db.seedShop(societyA._id, { shopNumber: 'S-01' });
+    const shopA2 = db.seedShop(societyA._id, { shopNumber: 'S-02' });
+    const shopB1 = db.seedShop(societyB._id, { shopNumber: 'SB-01' });
+
+    await db.seedUserAndMembership({
+      email: 'soc-a-admin@example.com',
+      societyId: societyA._id,
+      role: 'admin',
+      status: 'active',
+    });
+    const { membership: dualMember } = await db.seedUserAndMembership({
+      email: 'soc-a-dual@example.com',
+      societyId: societyA._id,
+      flatId: flatA._id,
+      shopIds: [shopA1._id, shopA2._id],
+      role: 'resident',
+      roles: ['resident', 'shop_owner'],
+      status: 'active',
+    });
+    const { membership: shopOnlyMember } = await db.seedUserAndMembership({
+      email: 'soc-a-shoponly@example.com',
+      societyId: societyA._id,
+      flatId: null,
+      shopIds: [shopA1._id],
+      role: 'shop_owner',
+      roles: ['shop_owner'],
+      status: 'active',
+    });
+
+    const loginToken = async (email) => {
+      const res = await api('/api/v1/auth/login', {
+        method: 'POST',
+        body: { email, password: 'Password123' },
+      });
+      return { token: res.body.data.accessToken, memberships: res.body.data.memberships };
+    };
+
+    const { token: adminToken } = await loginToken('soc-a-admin@example.com');
+    const { token: dualToken, memberships: dualMemberships } = await loginToken(
+      'soc-a-dual@example.com'
+    );
+    const { token: shopOnlyToken, memberships: shopOnlyMemberships } = await loginToken(
+      'soc-a-shoponly@example.com'
+    );
+
+    // Dual-unit resident gets only resident permission and cannot switch to shop_owner on any route.
+    assert.deepStrictEqual(dualMemberships[0].dashboardPermissions, ['resident']);
+    assert.deepStrictEqual(dualMemberships[0].shopIds.length, 2);
+    assert.strictEqual(
+      (
+        await api(`/api/v1/societies/${societyA._id}/dashboard?role=shop_owner`, {
+          token: dualToken,
+        })
+      ).status,
+      403
+    );
+    assert.strictEqual(
+      (
+        await api(`/api/v1/societies/${societyA._id}/shops?role=shop_owner`, {
+          token: dualToken,
+        })
+      ).status,
+      403
+    );
+
+    // Shop-only owner receives only shop_owner permissions and cannot read residential flats.
+    assert.deepStrictEqual(shopOnlyMemberships[0].dashboardPermissions, ['shop_owner']);
+    assert.strictEqual(
+      (
+        await api(`/api/v1/societies/${societyA._id}/dashboard?role=resident`, {
+          token: shopOnlyToken,
+        })
+      ).status,
+      403
+    );
+    assert.strictEqual(
+      (
+        await api(`/api/v1/societies/${societyA._id}/flats/${flatA._id}?role=shop_owner`, {
+          token: shopOnlyToken,
+        })
+      ).status,
+      404
+    );
+
+    // Reject assigning a Shop from Society B to a Society A membership.
+    const crossSocietyPatch = await api(
+      `/api/v1/societies/${societyA._id}/members/${dualMember._id}`,
+      {
+        method: 'PATCH',
+        token: adminToken,
+        body: { shopIds: [String(shopB1._id)] },
+      }
+    );
+    assert.strictEqual(crossSocietyPatch.status, 404);
+    assert.deepStrictEqual(
+      db.store.memberships.get(String(dualMember._id)).shops.map(String),
+      [String(shopA1._id), String(shopA2._id)]
+    );
+
+    // Reject converting a resident with a flat into shop_owner without clearing flatId: null.
+    const invalidShopOnlyWithFlat = await api(
+      `/api/v1/societies/${societyA._id}/members/${dualMember._id}`,
+      {
+        method: 'PATCH',
+        token: adminToken,
+        body: { role: 'shop_owner' },
+      }
+    );
+    assert.strictEqual(invalidShopOnlyWithFlat.status, 400);
+    assert.strictEqual(
+      db.store.memberships.get(String(dualMember._id)).role,
+      'resident'
+    );
+
+    // Reject removing all shops from a shop-only membership.
+    const emptyShopOnlyUpdate = await api(
+      `/api/v1/societies/${societyA._id}/members/${shopOnlyMember._id}`,
+      {
+        method: 'PATCH',
+        token: adminToken,
+        body: { shopIds: [] },
+      }
+    );
+    assert.strictEqual(emptyShopOnlyUpdate.status, 400);
+    assert.strictEqual(
+      db.store.memberships.get(String(shopOnlyMember._id)).shops.length,
+      1
+    );
+
+    // Reject invalid membership role/unit update combinations.
+    const residentWithoutFlat = await api(
+      `/api/v1/societies/${societyA._id}/members/${dualMember._id}`,
+      {
+        method: 'PATCH',
+        token: adminToken,
+        body: { role: 'resident', flatId: null },
+      }
+    );
+    assert.strictEqual(residentWithoutFlat.status, 400);
+
+    const residentWithShopNoFlat = await api(
+      `/api/v1/societies/${societyA._id}/members/${dualMember._id}`,
+      {
+        method: 'PATCH',
+        token: adminToken,
+        body: {
+          role: 'resident',
+          flatId: null,
+          shopIds: [String(shopA2._id)],
+        },
+      }
+    );
+    assert.strictEqual(residentWithShopNoFlat.status, 400);
+
+    // Committee member (treasurer + flat) receives shops without incorrectly becoming shop_owner
+    const shopA3 = db.seedShop(societyA._id, {
+      shopNumber: 'S-03',
+      shopName: 'Committee Shop',
+    });
+    const { membership: treasurerWithFlat } = await db.seedUserAndMembership({
+      email: 'soc-a-treasurer@example.com',
+      societyId: societyA._id,
+      flatId: flatA._id,
+      role: 'treasurer',
+      roles: ['resident', 'treasurer'],
+      status: 'active',
+    });
+    const treasurerShopPatch = await api(
+      `/api/v1/societies/${societyA._id}/members/${treasurerWithFlat._id}`,
+      {
+        method: 'PATCH',
+        token: adminToken,
+        body: { shopIds: [String(shopA3._id)] },
+      }
+    );
+    assert.strictEqual(treasurerShopPatch.status, 200);
+    assert.deepStrictEqual(treasurerShopPatch.body.data.membership.roles, [
+      'resident',
+      'treasurer',
+    ]);
+    assert.deepStrictEqual(
+      treasurerShopPatch.body.data.membership.dashboardPermissions,
+      ['resident', 'treasurer']
+    );
+  });
+
+  test('activation registration is atomic so failed Membership creation never leaves an orphaned User', async () => {
+    const society = db.seedSociety({ code: 'ATOM' });
+    const flat = db.seedFlat(society._id, { wing: 'A', flatNumber: '404' });
+    const { profile } = db.seedResidentProfile({
+      societyId: society._id,
+      flatId: flat._id,
+      username: 'A-404-ATOM',
+    });
+
+    const originalSave = Membership.prototype.save;
+    let shouldFailSave = true;
+    Membership.prototype.save = async function (...args) {
+      if (shouldFailSave) {
+        throw new Error('Simulated membership persistence failure');
+      }
+      return originalSave.apply(this, args);
+    };
+
+    try {
+      const failedReg = await api('/api/v1/auth/register', {
+        method: 'POST',
+        body: {
+          username: profile.username,
+          activationCode: society.activationCode,
+          password: 'StrongPassword1',
+          confirmPassword: 'StrongPassword1',
+        },
+      });
+      assert.strictEqual(failedReg.status, 500);
+      assert.strictEqual(
+        [...db.store.users.values()].some((u) => u.username === profile.username),
+        false
+      );
+      assert.strictEqual(
+        [...db.store.memberships.values()].some(
+          (m) => String(m.flat) === String(flat._id)
+        ),
+        false
+      );
+      assert.strictEqual(
+        db.store.residentProfiles.get(String(profile._id)).status,
+        'eligible'
+      );
+
+      // Subsequent retry succeeds cleanly because no orphaned User record remained.
+      shouldFailSave = false;
+      const retryReg = await api('/api/v1/auth/register', {
+        method: 'POST',
+        body: {
+          username: profile.username,
+          activationCode: society.activationCode,
+          password: 'StrongPassword1',
+          confirmPassword: 'StrongPassword1',
+        },
+      });
+      assert.strictEqual(retryReg.status, 201);
+      assert.strictEqual(retryReg.body.data.user.username, profile.username);
+      assert.strictEqual(retryReg.body.data.membership.flatId, String(flat._id));
+      assert.strictEqual(
+        [...db.store.users.values()].filter((u) => u.username === profile.username).length,
+        1
+      );
+    } finally {
+      Membership.prototype.save = originalSave;
+    }
+  });
+
+  test('authorized operator can configure, rotate, disable, and re-enable society activation code via HTTP without leaking secrets', async () => {
+    const society = db.seedSociety({
+      activationCode: null,
+      activationCodeEnabled: false,
+    });
+    const flat1 = db.seedFlat(society._id, { wing: 'A', flatNumber: '101' });
+    const flat2 = db.seedFlat(society._id, { wing: 'A', flatNumber: '102' });
+    const { profile: profile1 } = db.seedResidentProfile({
+      societyId: society._id,
+      flatId: flat1._id,
+      username: 'A-101-ABC',
+    });
+    const { profile: profile2 } = db.seedResidentProfile({
+      societyId: society._id,
+      flatId: flat2._id,
+      username: 'A-102-ABC',
+    });
+
+    const { user: operator } = await db.seedUserAndMembership({
+      email: 'platform.op@example.com',
+      societyId: null,
+      password: 'Password123',
+    });
+    const { user: societyAdmin } = await db.seedUserAndMembership({
+      email: 'society.admin@example.com',
+      societyId: society._id,
+      role: 'admin',
+      status: 'active',
+      password: 'Password123',
+    });
+
+    const loginOp = await api('/api/v1/auth/login', {
+      method: 'POST',
+      body: { email: 'platform.op@example.com', password: 'Password123' },
+    });
+    const opToken = loginOp.body.data.accessToken;
+
+    const loginSocietyAdmin = await api('/api/v1/auth/login', {
+      method: 'POST',
+      body: { email: 'society.admin@example.com', password: 'Password123' },
+    });
+    const societyAdminToken = loginSocietyAdmin.body.data.accessToken;
+
+    // Removed flat override route returns 404 even for active society admins
+    const removedOverrideRoute = await api(
+      `/api/v1/societies/${society._id}/flats/${flat1._id}/charges?role=admin`,
+      {
+        method: 'PATCH',
+        token: societyAdminToken,
+        body: { maintenanceRateOverride: 3.5 },
+      }
+    );
+    assert.strictEqual(removedOverrideRoute.status, 404);
+
+    // Membership responses omit removed invitedBy field
+    const meRes = await api('/api/v1/auth/me', { token: societyAdminToken });
+    assert.strictEqual(meRes.status, 200);
+    assert.strictEqual(
+      Object.hasOwn(meRes.body.data.memberships[0], 'invitedBy'),
+      false
+    );
+
+    const prevPlatformAdmins = process.env.PLATFORM_ADMIN_USER_IDS;
+    process.env.PLATFORM_ADMIN_USER_IDS = String(operator._id);
+    try {
+      // Non-platform admin (even society admin) is blocked from activation-code admin endpoint
+      const forbiddenRes = await api(
+        `/api/v1/admin/societies/${society._id}/activation-code`,
+        {
+          method: 'PATCH',
+          token: societyAdminToken,
+          body: { activationCode: generateActivationCode() },
+        }
+      );
+      assert.strictEqual(forbiddenRes.status, 403);
+
+      // 1. Configure initial society activation code
+      const code1 = generateActivationCode();
+      const configureRes = await api(
+        `/api/v1/admin/societies/${society._id}/activation-code`,
+        {
+          method: 'PATCH',
+          token: opToken,
+          body: { activationCode: code1 },
+        }
+      );
+      assert.strictEqual(configureRes.status, 200);
+      assert.deepStrictEqual(configureRes.body.data.activation, {
+        societyId: String(society._id),
+        code: society.code,
+        activationCodeConfigured: true,
+        activationCodeEnabled: true,
+      });
+      assert.strictEqual(JSON.stringify(configureRes.body).includes(code1), false);
+      assert.strictEqual(
+        JSON.stringify(configureRes.body).includes(hashActivationCode(code1)),
+        false
+      );
+
+      // Resident can activate with configured code
+      const reg1 = await api('/api/v1/auth/register', {
+        method: 'POST',
+        body: {
+          username: profile1.username,
+          activationCode: code1,
+          password: 'Password123',
+          confirmPassword: 'Password123',
+        },
+      });
+      assert.strictEqual(reg1.status, 201);
+
+      // 2. Rotate activation code -> old code stops working, new code works
+      const code2 = generateActivationCode();
+      const rotateRes = await api(
+        `/api/v1/admin/societies/${society._id}/activation-code`,
+        {
+          method: 'PATCH',
+          token: opToken,
+          body: { activationCode: code2 },
+        }
+      );
+      assert.strictEqual(rotateRes.status, 200);
+      assert.strictEqual(
+        rotateRes.body.data.activation.activationCodeConfigured,
+        true
+      );
+      assert.strictEqual(
+        rotateRes.body.data.activation.activationCodeEnabled,
+        true
+      );
+      assert.strictEqual(JSON.stringify(rotateRes.body).includes(code2), false);
+
+      const staleCodeAttempt = await api('/api/v1/auth/register', {
+        method: 'POST',
+        body: {
+          username: profile2.username,
+          activationCode: code1,
+          password: 'Password123',
+          confirmPassword: 'Password123',
+        },
+      });
+      assert.strictEqual(staleCodeAttempt.status, 401);
+
+      // 3. Disable activation code -> valid rotated code is rejected
+      const disableRes = await api(
+        `/api/v1/admin/societies/${society._id}/activation-code`,
+        {
+          method: 'PATCH',
+          token: opToken,
+          body: { activationCodeEnabled: false },
+        }
+      );
+      assert.strictEqual(disableRes.status, 200);
+      assert.strictEqual(
+        disableRes.body.data.activation.activationCodeEnabled,
+        false
+      );
+
+      const disabledAttempt = await api('/api/v1/auth/register', {
+        method: 'POST',
+        body: {
+          username: profile2.username,
+          activationCode: code2,
+          password: 'Password123',
+          confirmPassword: 'Password123',
+        },
+      });
+      assert.strictEqual(disabledAttempt.status, 401);
+
+      // 4. Re-enable without changing code -> rotated code works again
+      const enableRes = await api(
+        `/api/v1/admin/societies/${society._id}/activation-code`,
+        {
+          method: 'PATCH',
+          token: opToken,
+          body: { activationCodeEnabled: true },
+        }
+      );
+      assert.strictEqual(enableRes.status, 200);
+      assert.strictEqual(
+        enableRes.body.data.activation.activationCodeEnabled,
+        true
+      );
+
+      const reg2 = await api('/api/v1/auth/register', {
+        method: 'POST',
+        body: {
+          username: profile2.username,
+          activationCode: code2,
+          password: 'Password123',
+          confirmPassword: 'Password123',
+        },
+      });
+      assert.strictEqual(reg2.status, 201);
+
+      const logsText = JSON.stringify(db.store.auditLogs);
+      assert.strictEqual(logsText.includes(code1), false);
+      assert.strictEqual(logsText.includes(code2), false);
+      assert.strictEqual(logsText.includes(hashActivationCode(code1)), false);
+      assert.strictEqual(logsText.includes(hashActivationCode(code2)), false);
+      assert.ok(societyAdmin);
+    } finally {
+      if (prevPlatformAdmins === undefined) {
+        delete process.env.PLATFORM_ADMIN_USER_IDS;
+      } else {
+        process.env.PLATFORM_ADMIN_USER_IDS = prevPlatformAdmins;
+      }
+    }
   });
 
   test('enforces rate limiting on auth endpoints returning HTTP 429', async () => {

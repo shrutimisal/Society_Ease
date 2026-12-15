@@ -42,6 +42,7 @@ class _FakeFinanceRepository extends FinanceRepository {
     : super(apiClient: ApiClient(sessionStorage: _NoopSessionStorage())) {
     dashboardLoader = () async => _dashboard('flat-1', 2500);
     flatLoader = () async => _flat('flat-1');
+    shopsLoader = () async => const [];
     billsLoader = () async => _page<FinanceBill>();
     paymentsLoader = () async => _page<FinancePayment>();
     receiptsLoader = () async => _page<FinanceReceipt>();
@@ -51,6 +52,7 @@ class _FakeFinanceRepository extends FinanceRepository {
 
   late Future<FinanceDashboard> Function() dashboardLoader;
   late Future<FinanceFlat> Function() flatLoader;
+  late Future<List<FinanceShop>> Function() shopsLoader;
   late Future<FinancePage<FinanceBill>> Function() billsLoader;
   late Future<FinancePage<FinancePayment>> Function() paymentsLoader;
   late Future<FinancePage<FinanceReceipt>> Function() receiptsLoader;
@@ -77,10 +79,19 @@ class _FakeFinanceRepository extends FinanceRepository {
   }) => flatLoader();
 
   @override
+  Future<List<FinanceShop>> listShops(
+    String societyId, {
+    required String role,
+    bool? isActive,
+  }) => shopsLoader();
+
+  @override
   Future<FinancePage<FinanceBill>> listBills(
     String societyId, {
     required String role,
     String? flatId,
+    String? shopId,
+    String? unitType,
     String? status,
     int page = 1,
     int limit = 100,
@@ -91,6 +102,8 @@ class _FakeFinanceRepository extends FinanceRepository {
     String societyId, {
     required String role,
     String? flatId,
+    String? shopId,
+    String? unitType,
     String? billId,
     String? status,
     int page = 1,
@@ -102,6 +115,8 @@ class _FakeFinanceRepository extends FinanceRepository {
     String societyId, {
     required String role,
     String? flatId,
+    String? shopId,
+    String? unitType,
     String? chargeType,
     int page = 1,
     int limit = 100,

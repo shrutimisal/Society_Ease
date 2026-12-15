@@ -1,5 +1,6 @@
 const VALID_ROLES = Object.freeze([
   'resident',
+  'shop_owner',
   'treasurer',
   'secretary',
   'admin',
@@ -14,7 +15,10 @@ const normalizeMembershipRoles = (primaryRole, assignedRoles = []) => {
   } else if (roles.size === 0) {
     roles.add(primaryRole);
   }
-  if (roles.has('treasurer') || roles.has('secretary')) {
+  if (
+    (roles.has('treasurer') || roles.has('secretary')) &&
+    !roles.has('shop_owner')
+  ) {
     roles.add('resident');
   }
   if ([...roles].some((role) => !VALID_ROLES.includes(role))) {
@@ -37,10 +41,16 @@ const getPrimaryMembershipRole = (roles, fallback = 'resident') =>
       roles[0] ||
       'resident';
 
+const isDashboardCapableRole = (role) =>
+  ['resident', 'shop_owner', 'treasurer', 'secretary'].includes(role);
+
 const getDashboardPermissions = (roles) =>
-  roles.filter((role) =>
-    ['resident', 'treasurer', 'secretary'].includes(role)
-  );
+  roles.filter((role) => {
+    if (role === 'shop_owner') {
+      return !roles.includes('resident');
+    }
+    return ['resident', 'treasurer', 'secretary'].includes(role);
+  });
 
 module.exports = {
   VALID_ROLES,
@@ -49,5 +59,6 @@ module.exports = {
   normalizeMembershipRoles,
   getMembershipRoles,
   getPrimaryMembershipRole,
+  isDashboardCapableRole,
   getDashboardPermissions,
 };

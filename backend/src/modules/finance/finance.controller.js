@@ -1,12 +1,14 @@
 const financeService = require('./finance.service');
 const {
   validateMaintenanceConfigInput,
-  validateFlatChargeInput,
+  validateShopMaintenanceConfigInput,
+  validateShopInput,
   validateBillGenerationInput,
   validateOfflinePaymentInput,
   validateVerificationInput,
   validateRazorpayVerificationInput,
   validateListQuery,
+  validateShopListQuery,
   validateObjectId,
 } = require('./finance.validation');
 
@@ -30,25 +32,6 @@ const getFlat = async (req, res, next) => {
       membership: req.effectiveMembership,
     });
     res.status(200).json({ success: true, data: { flat } });
-  } catch (error) {
-    next(error);
-  }
-};
-
-const updateFlatChargeOverrides = async (req, res, next) => {
-  try {
-    const updates = validateFlatChargeInput(req.body);
-    const flat = await financeService.updateFlatChargeOverrides({
-      societyId: req.societyScope.society,
-      flatId: validateObjectId(req.params.flatId, 'flatId'),
-      actorId: req.user.id,
-      updates,
-    });
-    res.status(200).json({
-      success: true,
-      message: 'Flat charge overrides updated',
-      data: { flat },
-    });
   } catch (error) {
     next(error);
   }
@@ -94,6 +77,117 @@ const generateBills = async (req, res, next) => {
     res.status(201).json({
       success: true,
       message: 'Bills generated successfully',
+      data: { bills, count: bills.length },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const listShops = async (req, res, next) => {
+  try {
+    const filters = validateShopListQuery(req.query);
+    const shops = await financeService.listShops({
+      societyId: req.societyScope.society,
+      membership: req.effectiveMembership,
+      filters,
+    });
+    res.status(200).json({ success: true, data: { shops } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getShop = async (req, res, next) => {
+  try {
+    const shop = await financeService.getShop({
+      societyId: req.societyScope.society,
+      shopId: validateObjectId(req.params.shopId, 'shopId'),
+      membership: req.effectiveMembership,
+    });
+    res.status(200).json({ success: true, data: { shop } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const createShop = async (req, res, next) => {
+  try {
+    const payload = validateShopInput(req.body, { partial: false });
+    const shop = await financeService.createShop({
+      societyId: req.societyScope.society,
+      actorId: req.user.id,
+      payload,
+    });
+    res.status(201).json({
+      success: true,
+      message: 'Shop created successfully',
+      data: { shop },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const updateShop = async (req, res, next) => {
+  try {
+    const updates = validateShopInput(req.body, { partial: true });
+    const shop = await financeService.updateShop({
+      societyId: req.societyScope.society,
+      shopId: validateObjectId(req.params.shopId, 'shopId'),
+      actorId: req.user.id,
+      updates,
+    });
+    res.status(200).json({
+      success: true,
+      message: 'Shop updated successfully',
+      data: { shop },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getShopMaintenanceConfig = async (req, res, next) => {
+  try {
+    const shopMaintenanceConfig = await financeService.getShopMaintenanceConfig(
+      req.societyScope.society
+    );
+    res.status(200).json({ success: true, data: { shopMaintenanceConfig } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const updateShopMaintenanceConfig = async (req, res, next) => {
+  try {
+    const updates = validateShopMaintenanceConfigInput(req.body);
+    const shopMaintenanceConfig = await financeService.updateShopMaintenanceConfig({
+      societyId: req.societyScope.society,
+      actorId: req.user.id,
+      updates,
+    });
+    res.status(200).json({
+      success: true,
+      message: 'Shop maintenance configuration updated',
+      data: { shopMaintenanceConfig },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const generateShopBills = async (req, res, next) => {
+  try {
+    const cycle = validateBillGenerationInput(req.body);
+    const bills = await financeService.generateShopBills({
+      societyId: req.societyScope.society,
+      actorId: req.user.id,
+      ...cycle,
+    });
+    res.status(201).json({
+      success: true,
+      message: 'Shop bills generated successfully',
       data: { bills, count: bills.length },
     });
   } catch (error) {
@@ -270,10 +364,16 @@ const getDashboard = async (req, res, next) => {
 module.exports = {
   listFlats,
   getFlat,
-  updateFlatChargeOverrides,
+  listShops,
+  getShop,
+  createShop,
+  updateShop,
   getMaintenanceConfig,
   updateMaintenanceConfig,
+  getShopMaintenanceConfig,
+  updateShopMaintenanceConfig,
   generateBills,
+  generateShopBills,
   listBills,
   getBill,
   listPayments,

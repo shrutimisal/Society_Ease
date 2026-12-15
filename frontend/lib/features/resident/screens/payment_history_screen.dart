@@ -66,8 +66,7 @@ class _PaymentHistoryScreenState extends State<PaymentHistoryScreen> {
                     const EmptyStateView(
                       icon: Icons.payments_outlined,
                       title: 'No Payments Found',
-                      message:
-                          'Payment reports for your flat will appear here.',
+                      message: 'Your payment submissions will appear here.',
                     )
                   else
                     for (final payment in payments)
@@ -127,6 +126,15 @@ class _PaymentCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
+            if (payment.isShopPayment) ...[
+              Text(
+                '${payment.unitDisplayLabel} · Commercial',
+                style: const TextStyle(
+                  color: AppColors.navy,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
             Text('Bill ${payment.billNumber ?? payment.billId}'),
             Text('Method: $method'),
             Text(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../auth/data/auth_provider.dart';
+import '../../finance/data/finance_models.dart';
 import '../../finance/screens/finance_widgets.dart';
 import '../data/resident_finance_state.dart';
 
@@ -15,38 +16,57 @@ class ResidentProfileScreen extends StatelessWidget {
     final membership = auth.selectedMembership!;
     final finance = ResidentFinanceProvider.of(context);
     final flat = finance.data!.flat;
+    final isShopOwnerOnly = finance.isShopOwnerOnly;
+    final shops = finance.shops.isNotEmpty
+        ? finance.shops
+        : membership.shops
+              .map(
+                (s) => FinanceShop(
+                  id: s.id,
+                  societyId: membership.societyId,
+                  shopNumber: s.shopNumber,
+                  shopName: s.shopName,
+                  isActive: s.isActive,
+                ),
+              )
+              .toList(growable: false);
     final details = <({String label, String? value})>[
       (label: 'Username', value: user.username),
       (label: 'Email', value: user.email),
       (label: 'Phone', value: user.phone),
-      (label: 'Flat', value: flat?.flatNumber ?? membership.flatNumber),
-      (label: 'Wing', value: flat?.wing ?? membership.wing),
-      (
-        label: 'Floor',
-        value: flat?.floor?.toString() ?? membership.floor?.toString(),
-      ),
-      (label: 'Configuration', value: flat?.flatType ?? membership.flatType),
-      (
-        label: 'Area',
-        value: (flat?.areaSqFt ?? membership.flatAreaSqFt) == null
-            ? null
-            : '${(flat?.areaSqFt ?? membership.flatAreaSqFt)!.toStringAsFixed(0)} sq.ft',
-      ),
-      (
-        label: 'Parking',
-        value: flat?.parkingNumber ?? membership.parkingNumber,
-      ),
+      if (!isShopOwnerOnly) ...[
+        (label: 'Flat', value: flat?.flatNumber ?? membership.flatNumber),
+        (label: 'Wing', value: flat?.wing ?? membership.wing),
+        (
+          label: 'Floor',
+          value: flat?.floor?.toString() ?? membership.floor?.toString(),
+        ),
+        (label: 'Configuration', value: flat?.flatType ?? membership.flatType),
+        (
+          label: 'Area',
+          value: (flat?.areaSqFt ?? membership.flatAreaSqFt) == null
+              ? null
+              : '${(flat?.areaSqFt ?? membership.flatAreaSqFt)!.toStringAsFixed(0)} sq.ft',
+        ),
+        (
+          label: 'Parking',
+          value: flat?.parkingNumber ?? membership.parkingNumber,
+        ),
+      ] else
+        const (label: 'Account Role', value: 'Shop Owner'),
     ];
+    final profileError = isShopOwnerOnly ? finance.shopsError : finance.flatError;
+    final retryProfile = isShopOwnerOnly ? finance.retryShops : finance.retryFlat;
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         backgroundColor: AppColors.surface,
         title: const Text('My Profile'),
       ),
-      body: finance.flatError != null
+      body: profileError != null
           ? FinanceErrorState(
-              error: finance.flatError!,
-              onRetry: finance.retryFlat,
+              error: profileError,
+              onRetry: retryProfile,
             )
           : ListView(
               padding: const EdgeInsets.all(16),
@@ -103,9 +123,11 @@ class ResidentProfileScreen extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Resident Details',
-                        style: TextStyle(
+                      Text(
+                        isShopOwnerOnly
+                            ? 'Shop Owner Details'
+                            : 'Resident Details',
+                        style: const TextStyle(
                           color: AppColors.navy,
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
@@ -121,6 +143,39 @@ class ResidentProfileScreen extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (shops.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          shops.length == 1
+                              ? 'Commercial Shop'
+                              : 'Commercial Shops (${shops.length})',
+                          style: const TextStyle(
+                            color: AppColors.navy,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        for (final shop in shops) ...[
+                          _ProfileRow(
+                            label: 'Shop ${shop.shopNumber}',
+                            value: shop.shopName ?? 'Active shop',
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 OutlinedButton.icon(
                   onPressed: auth.logout,

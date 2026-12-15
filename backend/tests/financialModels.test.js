@@ -6,6 +6,7 @@ const Bill = require('../src/modules/bills/bill.model');
 const Payment = require('../src/modules/payments/payment.model');
 const Receipt = require('../src/modules/receipts/receipt.model');
 const AuditLog = require('../src/modules/audit/auditLog.model');
+const PaymentWebhookEvent = require('../src/modules/payments/paymentWebhookEvent.model');
 
 // Helper to run doc.validate() without deprecated validateSync()
 const validateDoc = async (doc) => {
@@ -642,6 +643,32 @@ describe('[Unit] Receipt Model Tests', () => {
     assert.ok(
       indexes.find(([fields]) => fields.society === 1 && fields.issuedAt === -1)
     );
+
+    const nonUniquePaymentIdx = indexes.find(
+      ([fields]) =>
+        fields.payment === 1 && Object.keys(fields).length === 1
+    );
+    assert.ok(nonUniquePaymentIdx);
+    assert.notStrictEqual(nonUniquePaymentIdx[1].unique, true);
+
+    const webhookIndexes = PaymentWebhookEvent.schema.indexes();
+    assert.ok(
+      webhookIndexes.find(
+        ([fields, opts]) =>
+          fields.provider === 1 &&
+          fields.eventId === 1 &&
+          opts.unique === true &&
+          opts.name === 'payment_webhook_event_unique'
+      )
+    );
+    assert.ok(
+      webhookIndexes.find(
+        ([fields]) => fields.status === 1 && fields.processingStartedAt === 1
+      )
+    );
+    assert.ok(PaymentWebhookEvent.schema.path('processingStartedAt'));
+    assert.ok(PaymentWebhookEvent.schema.path('processingToken'));
+    assert.ok(PaymentWebhookEvent.schema.path('attemptCount'));
   });
 });
 

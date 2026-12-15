@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../data/society_provider.dart';
-import '../../resident/screens/notifications_screen.dart';
+import '../../prototype/resident/screens/demo_notifications_screen.dart';
 import '../../shared/screens/maintenance_configuration_screen.dart';
 import '../../shared/widgets/metric_card.dart';
 import 'generate_bills_screen.dart';
@@ -60,7 +60,9 @@ class TreasurerDashboardScreen extends StatelessWidget {
             ),
             onPressed: () {
               Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+                MaterialPageRoute(
+                  builder: (_) => const DemoNotificationsScreen(),
+                ),
               );
             },
           ),

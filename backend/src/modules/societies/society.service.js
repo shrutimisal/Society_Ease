@@ -1,18 +1,121 @@
 const mongoose = require('mongoose');
 const AppError = require('../../utils/appError');
-const { signInvitationToken } = require('../../utils/jwt');
-const User = require('../users/user.model');
 const Society = require('./society.model');
 const Flat = require('../flats/flat.model');
+const Shop = require('../shops/shop.model');
+const ShopProfile = require('../shops/shopProfile.model');
 const Membership = require('../memberships/membership.model');
 const ResidentProfile = require('../residentProfiles/residentProfile.model');
 const AuditLog = require('../audit/auditLog.model');
-const { toSocietyDTO, toFlatDTO, toMembershipDTO } = require('./society.dto');
+const {
+  toSocietyDTO,
+  toFlatDTO,
+  toShopDTO,
+  toMembershipDTO,
+} = require('./society.dto');
+const {
+  PRIVILEGED_ROLES,
+  normalizeMembershipRoles,
+} = require('../memberships/membership.roles');
+
+const assertValidMembershipConfiguration = ({
+  role,
+  roles,
+  flatId,
+  shopIds,
+}) => {
+  const resolvedRoles = normalizeMembershipRoles(role, roles);
+  const hasResident = resolvedRoles.includes('resident');
+  const hasShopOwner = resolvedRoles.includes('shop_owner');
+  const hasPrivileged = resolvedRoles.some((entry) =>
+    PRIVILEGED_ROLES.includes(entry)
+  );
+  const hasFlat = Boolean(flatId);
+  const hasShops = Array.isArray(shopIds) && shopIds.length > 0;
+
+  if (hasShopOwner && !hasResident && hasFlat) {
+    throw new AppError(
+      'Shop-only memberships without the resident role cannot retain a flat association',
+      400
+    );
+  }
+  if (hasShopOwner && !hasShops) {
+    throw new AppError(
+      'Memberships with the shop_owner role must be assigned at least one shop',
+      400
+    );
+  }
+  if (
+    hasResident &&
+    !hasFlat &&
+    (hasShops || !hasPrivileged || role === 'resident')
+  ) {
+    throw new AppError(
+      hasShops
+        ? 'Memberships combining resident and shop ownership must include a residential flat'
+        : 'Resident membership requires a valid residential flat',
+      400
+    );
+  }
+};
+
+const validateAssignedShops = async ({
+  societyId,
+  shopIds,
+  excludeMembershipId = null,
+  ownerUserId = null,
+  session = null,
+}) => {
+  if (!Array.isArray(shopIds) || shopIds.length === 0) return [];
+  const uniqueShopIds = [...new Set(shopIds.map((id) => String(id)))];
+  const withOptSession = (query) =>
+    session && typeof query?.session === 'function' ? query.session(session) : query;
+
+  const shops = await withOptSession(
+    Shop.find({
+      _id: { $in: uniqueShopIds },
+      society: societyId,
+    })
+  );
+  if (shops.length !== uniqueShopIds.length) {
+    throw new AppError('One or more shops were not found in this society', 404);
+  }
+  const existingMembership = await withOptSession(
+    Membership.findOne({
+      society: societyId,
+      shops: { $in: uniqueShopIds },
+      ...(excludeMembershipId ? { _id: { $ne: excludeMembershipId } } : {}),
+    })
+  );
+  if (existingMembership) {
+    throw new AppError(
+      'One or more shops are already assigned to another member in this society',
+      409
+    );
+  }
+  const reservedProfile = await withOptSession(
+    ShopProfile.findOne({
+      society: societyId,
+      shops: { $in: uniqueShopIds },
+    })
+  );
+  if (
+    reservedProfile &&
+    String(reservedProfile.user || '') !== String(ownerUserId || '')
+  ) {
+    throw new AppError(
+      'One or more shops are reserved for a designated shop owner profile',
+      409
+    );
+  }
+  return shops;
+};
 
 const listUserSocieties = async (userId) => {
   const memberships = await Membership.find({ user: userId })
     .populate('society')
-    .populate('flat');
+    .populate('flat')
+    .populate('shops');
   const resolvedMemberships = await Promise.all(
     memberships.map(async (membership) => {
       let society = membership.society;
@@ -21,127 +124,25 @@ const listUserSocieties = async (userId) => {
       }
       if (!society || !society.isActive) return null;
 
+      const dto = toMembershipDTO(membership);
       return {
         society: toSocietyDTO(society),
         membership: {
-          id: String(membership._id),
-          role: membership.role,
-          roles: toMembershipDTO(membership).roles,
-          status: membership.status,
-          flatId: membership.flat
-            ? String(membership.flat._id || membership.flat)
-            : null,
-          flat:
-            membership.flat &&
-            typeof membership.flat === 'object' &&
-            membership.flat.flatNumber
-              ? toFlatDTO(membership.flat)
-              : null,
-          activatedAt: membership.activatedAt || null,
+          id: dto.id,
+          role: dto.role,
+          roles: dto.roles,
+          dashboardPermissions: dto.dashboardPermissions,
+          status: dto.status,
+          flatId: dto.flatId,
+          flat: dto.flat || null,
+          shopIds: dto.shopIds,
+          shops: dto.shops || [],
+          activatedAt: dto.activatedAt,
         },
       };
     })
   );
   return resolvedMemberships.filter(Boolean);
-};
-
-const inviteMember = async ({
-  societyId,
-  adminUserId,
-  email,
-  role,
-  flatId,
-}) => {
-  if (flatId) {
-    const flat = await Flat.findOne({ _id: flatId, society: societyId });
-    if (!flat) {
-      throw new AppError('Flat not found in this society', 404);
-    }
-    const residentProfile = await ResidentProfile.findOne({
-      society: societyId,
-      flat: flatId,
-    }).select('_id');
-    if (residentProfile) {
-      throw new AppError(
-        'Use the designated resident account invitation workflow for this flat',
-        409
-      );
-    }
-  }
-
-  const targetUser = await User.findOne({ email });
-
-  if (targetUser) {
-    const existingMembership = await Membership.findOne({
-      user: targetUser._id,
-      society: societyId,
-    });
-    if (existingMembership) {
-      throw new AppError(
-        'User already has a membership in this society',
-        409
-      );
-    }
-
-    const membership = await Membership.create({
-      user: targetUser._id,
-      society: societyId,
-      flat: flatId,
-      role,
-      status: 'invited',
-      invitedBy: adminUserId,
-    });
-
-    await AuditLog.create({
-      society: societyId,
-      actor: adminUserId,
-      action: 'MEMBERSHIP_INVITED',
-      entityType: 'Membership',
-      entityId: membership._id,
-      metadata: {
-        role,
-        flatId,
-        invitationMode: 'existing_user',
-      },
-    });
-
-    return {
-      invitationType: 'membership_created',
-      membership: toMembershipDTO(membership),
-    };
-  }
-
-  const { token, expiresIn } = signInvitationToken({
-    email,
-    societyId,
-    role,
-    flatId,
-    invitedBy: adminUserId,
-  });
-
-  await AuditLog.create({
-    society: societyId,
-    actor: adminUserId,
-    action: 'MEMBERSHIP_INVITED',
-    entityType: 'Society',
-    entityId: societyId,
-    metadata: {
-      invitedEmail: email,
-      role,
-      flatId,
-      invitationMode: 'registration_required',
-    },
-  });
-
-  return {
-    invitationType: 'registration_required',
-    invitationToken: token,
-    expiresIn,
-    email,
-    societyId,
-    role,
-    flatId,
-  };
 };
 
 const listSocietyMembers = async ({ societyId, status, role }) => {
@@ -154,6 +155,7 @@ const listSocietyMembers = async ({ societyId, status, role }) => {
   const memberships = await Membership.find(filter)
     .populate('user')
     .populate('flat')
+    .populate('shops')
     .sort({ createdAt: -1 });
 
   return memberships.map(toMembershipDTO);
@@ -167,6 +169,7 @@ const updateSocietyMember = async ({
   role,
   roles,
   flatId,
+  shopIds,
 }) => {
   if (!mongoose.Types.ObjectId.isValid(membershipId)) {
     throw new AppError('Invalid membershipId format', 400);
@@ -179,6 +182,18 @@ const updateSocietyMember = async ({
 
   if (!membership) {
     throw new AppError('Membership not found in this society', 404);
+  }
+
+  if (
+    membership.status === 'suspended' &&
+    (status === 'active' ||
+      (flatId !== undefined && flatId !== null) ||
+      (shopIds !== undefined && shopIds.length > 0))
+  ) {
+    throw new AppError(
+      'Suspended memberships cannot be used to activate or attach units',
+      409
+    );
   }
 
   const isTargetSelf = String(membership.user) === String(adminUserId);
@@ -234,6 +249,17 @@ const updateSocietyMember = async ({
     membership.flat = flatId;
   }
 
+  let populatedShops = null;
+  if (shopIds !== undefined) {
+    populatedShops = await validateAssignedShops({
+      societyId,
+      shopIds,
+      excludeMembershipId: membership._id,
+      ownerUserId: membership.user,
+    });
+    membership.shops = shopIds;
+  }
+
   const previousRole = membership.role;
   const previousRoles = Array.isArray(membership.roles)
     ? [...membership.roles]
@@ -242,7 +268,11 @@ const updateSocietyMember = async ({
 
   if (role !== undefined) {
     membership.role = role;
-    membership.roles = [role];
+    if (role === 'shop_owner') {
+      membership.roles = ['shop_owner'];
+    } else {
+      membership.roles = normalizeMembershipRoles(role, [role]);
+    }
   } else if (roles !== undefined) {
     membership.roles = roles;
     if (!roles.includes(membership.role)) {
@@ -251,7 +281,36 @@ const updateSocietyMember = async ({
           ['treasurer', 'secretary', 'admin'].includes(assignedRole)
         ) || roles[0];
     }
+  } else if (shopIds !== undefined) {
+    if (shopIds.length > 0) {
+      membership.roles = normalizeMembershipRoles(
+        membership.role,
+        previousRoles
+      );
+    } else if (previousRoles.includes('shop_owner')) {
+      const remaining = previousRoles.filter((entry) => entry !== 'shop_owner');
+      if (remaining.length > 0) {
+        membership.roles = normalizeMembershipRoles(
+          membership.role === 'shop_owner' ? remaining[0] : membership.role,
+          remaining
+        );
+        if (membership.role === 'shop_owner') {
+          membership.role = remaining[0];
+        }
+      }
+    }
   }
+
+  const effectiveRoles = normalizeMembershipRoles(
+    membership.role,
+    membership.roles
+  );
+  assertValidMembershipConfiguration({
+    role: membership.role,
+    roles: effectiveRoles,
+    flatId: membership.flat,
+    shopIds: membership.shops,
+  });
 
   if (status !== undefined) {
     membership.status = status;
@@ -286,15 +345,19 @@ const updateSocietyMember = async ({
       newRoles: membership.roles,
       previousStatus,
       newStatus: membership.status,
+      ...(shopIds !== undefined ? { shopIds } : {}),
     },
   });
 
-  return toMembershipDTO(membership);
+  const dto = toMembershipDTO(membership);
+  if (populatedShops) {
+    dto.shops = populatedShops.map(toShopDTO);
+  }
+  return dto;
 };
 
 module.exports = {
   listUserSocieties,
-  inviteMember,
   listSocietyMembers,
   updateSocietyMember,
 };

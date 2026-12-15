@@ -42,16 +42,6 @@ const flatSchema = new mongoose.Schema(
       trim: true,
       default: null,
     },
-    maintenanceRateOverride: {
-      type: Number,
-      min: [0, 'Maintenance rate override cannot be negative'],
-      default: null,
-    },
-    parkingChargeOverride: {
-      type: Number,
-      min: [0, 'Parking charge override cannot be negative'],
-      default: null,
-    },
   },
   {
     timestamps: true,

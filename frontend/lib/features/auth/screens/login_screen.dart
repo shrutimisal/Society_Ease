@@ -45,7 +45,7 @@ class _LoginScreenState extends State<LoginScreen> {
       return 'Username is required';
     }
     if (!_usernamePattern.hasMatch(username)) {
-      return 'Enter the assigned username from your invitation';
+      return 'Enter the assigned username from your society';
     }
     return null;
   }

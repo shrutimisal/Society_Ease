@@ -88,9 +88,15 @@ class _BillDetailsScreenState extends State<BillDetailsScreen> {
         final pending = payments.any(
           (payment) => payment.status == 'pending_verification',
         );
-        final flatNumber = AuthProvider.of(
-          context,
-        ).selectedMembership?.flatNumber;
+        final membership = AuthProvider.of(context).selectedMembership;
+        final unitLabel = bill.isShopBill
+            ? bill.unitDisplayLabel
+            : (bill.flatNumber ?? membership?.flatNumber);
+        final chargesToShow = bill.isShopBill
+            ? bill.charges.entries
+                .where((entry) => entry.key == 'maintenance' || entry.value > 0)
+                .toList(growable: false)
+            : bill.charges.entries.toList(growable: false);
         return RefreshIndicator(
           onRefresh: _refresh,
           child: ListView(
@@ -131,8 +137,13 @@ class _BillDetailsScreenState extends State<BillDetailsScreen> {
                     const SizedBox(height: 8),
                     _InfoRow(label: 'Bill Number', value: bill.billNumber),
                     _InfoRow(label: 'Billing Cycle', value: bill.billingPeriod),
-                    if (flatNumber != null)
-                      _InfoRow(label: 'Flat', value: flatNumber),
+                    if (bill.isShopBill)
+                      const _InfoRow(label: 'Category', value: 'Commercial'),
+                    if (unitLabel != null && unitLabel.isNotEmpty)
+                      _InfoRow(
+                        label: bill.isShopBill ? 'Shop' : 'Flat',
+                        value: unitLabel,
+                      ),
                     _InfoRow(
                       label: 'Due Date',
                       value: AppFormatters.formatDate(bill.dueDate),
@@ -171,7 +182,7 @@ class _BillDetailsScreenState extends State<BillDetailsScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    for (final entry in bill.charges.entries)
+                    for (final entry in chargesToShow)
                       _InfoRow(
                         label: _chargeName(entry.key),
                         value: AppFormatters.formatCurrency(entry.value),

@@ -1,19 +1,21 @@
-# First-society resident onboarding
+# First-society resident and shop onboarding
 
 ## What is reused
 
 The existing bcrypt password hashing, short-lived JWT access tokens, auth
 rate-limiter, bearer-token middleware, society-scoped membership checks, audit
 log model, MongoDB transactions, Flutter secure token storage, and session
-restoration remain in use. Existing email login and committee-issued
-non-resident membership invitations remain available for compatibility.
+restoration remain in use. Existing email login remains available for
+compatibility.
 
-The new resident flow has no resident-selected society, wing, flat, area,
-parking, or committee role. A platform administrator preloads a society, flats,
-and resident profiles. Registration claims exactly one assigned profile, consumes
-its single-use invitation atomically, creates an active membership with the
-preassigned role (always including Resident), and returns the authenticated
-session. Username login does not ask for the invitation again.
+The new resident/shop flow has no user-selected society, wing, flat, shop, area,
+parking, or committee role. A platform administrator preloads a society (with a
+single society-level activation code stored only as a SHA-256 hash), flats,
+shops, and `ResidentProfile` / `ShopProfile` records. Registration claims
+exactly one assigned profile, validates the society activation code and
+`activationCodeEnabled` flag atomically, creates an active membership with the
+preassigned role(s), and returns the authenticated session. Username login does
+not ask for the activation code again.
 
 Contact information is stored as supplied by the authorized administrator.
 There is no SMS/email OTP provider; the app explicitly says that contact details
@@ -40,9 +42,14 @@ Create a small society JSON file, for example:
   "address": "1 Example Road",
   "city": "Pune",
   "state": "Maharashtra",
-  "pincode": "411001"
+  "pincode": "411001",
+  "activationCode": "SE-7K9P-X4QM"
 }
 ```
+
+When `activationCode` is supplied in society creation, the backend stores only
+its SHA-256 `activationCodeHash` and enables `activationCodeEnabled` (unless
+explicitly set to `false`). No plaintext activation code is stored or logged.
 
 For resident records, use either CSV or a JSON array. `residentName` is the
 designated account holder; `ownerName` is optional owner information. Society,
@@ -83,7 +90,7 @@ accepts `Resident`, `Treasurer`, or `Secretary`; it defaults to `Resident`.
 The CLI validates JSON records through the same parser and import service as
 CSV, so the record fields and validation rules are identical.
 
-Keep the input and invitation files in a private local directory:
+Keep the onboarding input files in a private local directory:
 
 ```sh
 mkdir -p "$HOME/Library/Application Support/SocietyEase/private"
@@ -98,11 +105,26 @@ npm run onboard -- create-society \
   --confirm-database test
 ```
 
+To configure, rotate, enable, or disable the single society-level activation
+code later without placing plaintext codes in shell flags:
+
+```sh
+npm run onboard -- set-activation-code \
+  --society-id <societyId> \
+  --input "$HOME/Library/Application Support/SocietyEase/private/activation-code.json" \
+  --confirm-database test
+
+npm run onboard -- set-activation-code \
+  --society-id <societyId> \
+  --disable \
+  --confirm-database test
+```
+
 Copy the printed `societyId`, prepare the completed flat/resident records as
 CSV or JSON, then validate them. For JSON records, use `--json <json-path>`
 instead of `--csv`.
 Validation reads the society, existing flats, and existing
-committee assignments but does not write records or generate invitations:
+committee assignments without writing records:
 
 ```sh
 npm run onboard -- validate \
@@ -121,40 +143,27 @@ npm run onboard -- validate \
 ```
 
 After reviewing validation errors and warnings, create the flats and resident
-profiles and generate one invitation per imported account:
+profiles:
 
 ```sh
 npm run onboard -- import \
   --society-id <societyId> \
   --csv "$HOME/Library/Application Support/SocietyEase/private/flats.csv" \
-  --invitations-out "$HOME/Library/Application Support/SocietyEase/private/invitations.jsonl" \
   --confirm-database test
 ```
 
 Replace `--csv ...flats.csv` with `--json ...flats.json` to import JSON records.
-The CLI creates Flat and ResidentProfile records and invitations; User and
-active Membership records are created only after the resident activates the
-assigned account. No operator-created identifiers, password hashes, or
-invitation hashes are needed.
-
+The CLI creates `Flat` and `ResidentProfile` records; `User` and active
+`Membership` records are created only after the resident activates the assigned
+account using their preloaded username and the society-level activation code.
 If duplicate Treasurer or Secretary assignments are reported, this command
 does not import. Review the warnings and rerun with
 `--confirm-committee-role-warnings` only if those assignments are intentional.
 The CLI revalidates before saving.
 
-The CLI creates the invitation JSONL file with mode `0600`, refuses to overwrite an
-existing file, and prints only its path and import counts—never the invitation
-codes. Each line contains a username, flat, assigned role, one-time code, and
-expiry. Retrieve and distribute the file only from the authorized Mac through
-the society's approved private channel, then securely remove it after
-distribution. The database stores only invitation hashes; lost codes must be
-reissued through the existing admin invitation service. If invitation
-generation fails after the import, the CLI preserves any already-generated
-codes in the private file and reports that it is partial.
-
-The CLI uses the existing society, import, validation, username, invitation,
-audit, and transaction services. It does not import `.xlsx` files directly;
-export the template to CSV or JSON first.
+The CLI uses the existing society, import, validation, username, audit, and
+transaction services. It does not import `.xlsx` files directly; export the
+template to CSV or JSON first.
 
 ## Platform administrator access
 
@@ -176,6 +185,10 @@ All routes below require a platform-admin bearer token.
 1. `POST /api/v1/admin/societies` creates a society and configures wings.
    Required JSON: `name`, `code`, `wings`, `address`, `city`, `state`, and
    `pincode`. `code` is 2-12 alphanumeric characters; wings must be unique.
+   `PATCH /api/v1/admin/societies/:societyId/activation-code` configures,
+   rotates, disables (`{ "activationCodeEnabled": false }`), or re-enables the
+   single society-level activation code (hashing plaintext input immediately and
+   never returning hashes or plaintext codes).
 2. Prepare a CSV with required columns
    `wing,flatNumber,residentName,areaSqFt`. Optional columns:
    `role,ownerName,flatType,parkingNumber,parkingDetails,contactEmail,contactPhone`.
@@ -199,23 +212,15 @@ All routes below require a platform-admin bearer token.
    `WING-FLATNUMBER-SOCIETYCODE` (spaces/punctuation normalize to hyphens);
    suffixes are used if a username is already occupied.
 5. `GET /api/v1/admin/societies/:societyId/resident-accounts` shows usernames,
-   flat/account status, invitation lifecycle status, and activation time. It
-   never returns invitation hashes or plaintext invitation codes.
-6. `POST /api/v1/admin/societies/:societyId/resident-accounts/:profileId/invitations`
-   issues or replaces the code for one eligible flat account. The response
-   contains the plaintext code once, has `Cache-Control: no-store`, and should
-   be copied and delivered privately to that flat's authorized resident. The
-   previous code is invalidated on replacement. Default expiry is 14 days;
-   `RESIDENT_INVITE_TTL_DAYS` may be set from 1 to 30.
-7. `DELETE /api/v1/admin/societies/:societyId/resident-accounts/:profileId/invitations`
-   revokes an unconsumed code. A consumed account cannot be re-invited.
-8. `PATCH /api/v1/admin/societies/:societyId/resident-accounts/:profileId/username`
+   flat/account status, membership status, roles, and activation time. It
+   never returns activation code hashes or plaintext activation codes.
+6. `PATCH /api/v1/admin/societies/:societyId/resident-accounts/:profileId/username`
    with `{ "username": "A-101-ABC" }` corrects a username and updates its linked
    User account in a transaction.
 
-The Flutter registration form asks only for assigned username, invitation code,
-password, and password confirmation. Successful registration activates the
-resident membership and consumes the invitation in one MongoDB transaction.
+The Flutter registration form asks only for assigned username, society
+activation code, password, and password confirmation. Successful registration
+activates the resident or shop-owner membership in one MongoDB transaction.
 Invalid username/code combinations use a generic response. Login takes
 username/password; legacy email/password login remains supported.
 
@@ -249,10 +254,7 @@ onboarding endpoints remain disabled unless
 The initial read-only inspection of the configured Atlas `test` database found
 the existing unique `flats(society, wing, flatNumber)` index, a unique
 non-sparse `users.email` index, and a unique `memberships(user, society)` index.
-The inspected flat identity and flat-linked membership duplicate-group checks
-were zero; `residentprofiles` and `invitations` collections were absent. This
-was a metadata/count-only inspection. No records or indexes were changed by this
-implementation.
+No `invitations` collection or model is used in the finalized architecture.
 
 Proposed index changes:
 
@@ -261,37 +263,43 @@ Proposed index changes:
 - Add sparse unique indexes for `users.username` and `societies.code`.
 - Add unique resident-profile indexes on `(society, flat)`, `username`, and
   linked `user` (partial on ObjectId values), plus its status lookup index.
-- Add a unique partial membership index on `(society, flat)` for ObjectId flat
-  references. It applies to invited, active, and suspended memberships and
-  enforces one designated account per flat. The migration refuses to continue
-  if duplicate flat-linked memberships exist.
-- Add invitation indexes on `profile` (unique), `codeHash` (unique), and
-  invitation lifecycle fields.
+- Add unique shop indexes on `(society, shopNumber)` and shop-profile indexes on
+  `(society, shops)` (partial on ObjectId values), `username`, linked `user`
+  (partial on ObjectId values), and `(society, status, username)`.
+- Add unique partial membership indexes on `(society, flat)` for ObjectId flat
+  references and `(society, shops)` for ObjectId shop references.
 - Retain the existing unique flat identity and membership `(user, society)`
   indexes.
-- Preserve the existing Bill, Payment, Receipt, and AuditLog indexes defined
-  by their Mongoose models; verify them against the target database before
-  enabling onboarding.
+- Preserve the existing Bill, Payment, PaymentWebhookEvent, Receipt, and
+  AuditLog indexes defined by their Mongoose models; verify them against the
+  target database before enabling onboarding.
 
 The complete model index set is:
 
 - Society: unique sparse `code`.
 - Flat: unique `(society, wing, flatNumber)`.
+- Shop: unique `(society, shopNumber)`, `(society, isActive, shopNumber)`.
 - User: unique sparse `email` and unique sparse `username`.
 - ResidentProfile: unique `(society, flat)`, unique `username`, unique
   ObjectId `user` (partial), and `(society, status, username)`.
+- ShopProfile: unique `(society, shops)` for ObjectId shop references, unique
+  `username`, unique ObjectId `user` (partial), and `(society, status, username)`.
 - Membership: unique `(user, society)`, unique `(society, flat)` for ObjectId
-  flat references, plus `(society, status, role)` and `(flat, status)`.
-- Invitation: unique `profile`, unique `codeHash`, and `(society, expiresAt,
-  revokedAt, consumedAt)`.
-- Bill: unique `(society, billNumber)`, unique `(society, flat, billingYear,
-  billingMonth)`, `(society, status, dueDate)`, and `(flat, status,
-  billingYear, billingMonth)`.
+  flat references, unique `(society, shops)` for ObjectId shop references, plus
+  `(society, status, role)`, `(flat, status)`, and `(shops, status)`.
+- Bill: unique `(society, billNumber)`, partial unique `(society, flat,
+  billingYear, billingMonth)`, partial unique `(society, shop, billingYear,
+  billingMonth)`, `(society, status, dueDate)`, `(society, unitType, billingYear,
+  billingMonth)`, `(flat, status, billingYear, billingMonth)`, and `(shop,
+  status, billingYear, billingMonth)`.
 - Payment: partial unique indexes for completed `bill`, active/completed
-  offline `(society, transactionReference)`, and non-null `gatewayOrderId`;
-  query indexes on society, flat, and payer histories.
+  offline `(society, transactionReference)`, non-null `gatewayOrderId`, non-null
+  `gatewayPaymentId`, online initiated `bill`; query indexes on society, flat,
+  shop, unitType, and payer histories.
+- PaymentWebhookEvent: unique `(provider, eventId)`, `(status, createdAt)`, and
+  `(status, processingStartedAt)`.
 - Receipt: unique `(society, receiptNumber)`, unique `(bill, payment,
-  chargeType)`, and society/flat chronology indexes.
+  chargeType)`, `(payment)`, and chronology indexes across flat/shop/unitType.
 - AuditLog: `(society, createdAt)`, `(society, entityType, createdAt)`,
   `(society, actor, createdAt)`, and `(entityType, entityId)`.
 
@@ -354,11 +362,12 @@ standalone MongoDB cannot complete account activation/import transactions.
 4. Create the society with the CLI command above and retain its `societyId`.
 5. Validate the CSV or JSON with the CLI; fix every reported error and review
    the resident records and committee-role warnings.
-6. Import the reviewed records with the CLI. It creates the flats/profiles and
-   invitation records, then writes the plaintext invitation codes to the
-   protected output file. Inspect registration status through the admin API.
-7. Distribute each code privately to only its designated resident. Do not paste
-   codes into tickets, chat logs, or shared documents.
+6. Import the reviewed records with the CLI. It creates the flats and profiles
+   so users can activate their preloaded username with the society-level
+   activation code. Inspect registration status through the admin API.
+7. Distribute the assigned usernames and the society activation code through
+   only authorized private channels. Do not paste codes into tickets, chat
+   logs, or shared documents.
 8. Have residents register on the app and confirm successful username/password
    login and the dashboard permissions matching their preassigned role. Later
    role changes remain separate authorized membership-management operations.

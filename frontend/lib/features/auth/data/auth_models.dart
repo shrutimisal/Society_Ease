@@ -22,6 +22,35 @@ class AuthUser {
   );
 }
 
+class MembershipShop {
+  const MembershipShop({
+    required this.id,
+    required this.shopNumber,
+    this.shopName,
+    this.isActive = true,
+  });
+
+  final String id;
+  final String shopNumber;
+  final String? shopName;
+  final bool isActive;
+
+  String get displayLabel {
+    final name = shopName?.trim();
+    if (name != null && name.isNotEmpty) {
+      return '$shopNumber • $name';
+    }
+    return shopNumber;
+  }
+
+  factory MembershipShop.fromJson(Map<String, dynamic> json) => MembershipShop(
+    id: _stringValue(json['id'], 'shop.id'),
+    shopNumber: _stringValue(json['shopNumber'], 'shop.shopNumber'),
+    shopName: _optionalString(json['shopName']),
+    isActive: json['isActive'] is bool ? json['isActive'] as bool : true,
+  );
+}
+
 class SocietyMembership {
   const SocietyMembership({
     required this.id,
@@ -38,6 +67,8 @@ class SocietyMembership {
     this.flatAreaSqFt,
     this.parkingNumber,
     this.parkingDetails,
+    this.shopIds = const [],
+    this.shops = const [],
   });
 
   final String id;
@@ -54,14 +85,27 @@ class SocietyMembership {
   final double? flatAreaSqFt;
   final String? parkingNumber;
   final String? parkingDetails;
+  final List<String> shopIds;
+  final List<MembershipShop> shops;
 
   bool get isActive => status == 'active';
-  List<String> get dashboardRoles => roles
-      .where(
-        (value) =>
-            value == 'resident' || value == 'treasurer' || value == 'secretary',
-      )
-      .toList(growable: false);
+  bool get hasFlat => flatId != null && flatId!.isNotEmpty;
+  bool get hasShops => shopIds.isNotEmpty || shops.isNotEmpty;
+
+  List<String> get dashboardRoles {
+    final hasResident = roles.contains('resident');
+    return roles
+        .where((value) {
+          if (value == 'shop_owner') {
+            return !hasResident;
+          }
+          return value == 'resident' ||
+              value == 'treasurer' ||
+              value == 'secretary';
+        })
+        .toList(growable: false);
+  }
+
   bool get isSupportedRole => dashboardRoles.isNotEmpty;
 
   SocietyMembership withRole(String selectedRole) => SocietyMembership(
@@ -79,6 +123,8 @@ class SocietyMembership {
     flatAreaSqFt: flatAreaSqFt,
     parkingNumber: parkingNumber,
     parkingDetails: parkingDetails,
+    shopIds: shopIds,
+    shops: shops,
   );
 
   factory SocietyMembership.fromJson(Map<String, dynamic> json) {
@@ -89,6 +135,16 @@ class SocietyMembership {
     final roles = rolesValue is List
         ? rolesValue.whereType<String>().toSet().toList(growable: false)
         : <String>[role];
+    final shopsValue = json['shops'];
+    final parsedShops = shopsValue is List
+        ? shopsValue
+            .map((entry) => MembershipShop.fromJson(_mapValue(entry)))
+            .toList(growable: false)
+        : const <MembershipShop>[];
+    final shopIdsValue = json['shopIds'];
+    final parsedShopIds = shopIdsValue is List
+        ? shopIdsValue.whereType<String>().toSet().toList(growable: false)
+        : parsedShops.map((shop) => shop.id).toSet().toList(growable: false);
     return SocietyMembership(
       id: _stringValue(json['id'], 'membership.id'),
       societyId: _stringValue(
@@ -107,6 +163,8 @@ class SocietyMembership {
       flatAreaSqFt: _optionalDouble(flat['areaSqFt']),
       parkingNumber: _optionalString(flat['parkingNumber']),
       parkingDetails: _optionalString(flat['parkingDetails']),
+      shopIds: parsedShopIds,
+      shops: parsedShops,
     );
   }
 

@@ -17,6 +17,10 @@ router.use(
 );
 
 router.post('/societies', adminController.createSociety);
+router.patch(
+  '/societies/:societyId/activation-code',
+  adminController.updateSocietyActivationCode
+);
 router.post(
   '/societies/:societyId/flats/import/validate',
   adminController.previewFlats
@@ -29,17 +33,29 @@ router.get(
   '/societies/:societyId/resident-accounts',
   adminController.listResidentAccounts
 );
-router.post(
-  '/societies/:societyId/resident-accounts/:profileId/invitations',
-  adminController.issueInvitation
-);
-router.delete(
-  '/societies/:societyId/resident-accounts/:profileId/invitations',
-  adminController.revokeInvitation
-);
 router.patch(
   '/societies/:societyId/resident-accounts/:profileId/username',
   adminController.correctUsername
+);
+router.post(
+  '/societies/:societyId/shops',
+  adminController.createShop
+);
+router.post(
+  '/societies/:societyId/shops/import/validate',
+  adminController.previewShops
+);
+router.post(
+  '/societies/:societyId/shops/import',
+  adminController.importShops
+);
+router.get(
+  '/societies/:societyId/shop-accounts',
+  adminController.listShopAccounts
+);
+router.patch(
+  '/societies/:societyId/shop-accounts/:profileId/username',
+  adminController.correctShopUsername
 );
 
 module.exports = router;

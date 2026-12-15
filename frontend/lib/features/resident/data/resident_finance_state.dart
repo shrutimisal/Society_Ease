@@ -8,6 +8,7 @@ class ResidentFinanceData {
   const ResidentFinanceData({
     required this.dashboard,
     this.flat,
+    this.shops = const [],
     required this.bills,
     required this.payments,
     required this.receipts,
@@ -15,6 +16,7 @@ class ResidentFinanceData {
 
   final FinanceDashboard dashboard;
   final FinanceFlat? flat;
+  final List<FinanceShop> shops;
   final List<FinanceBill> bills;
   final List<FinancePayment> payments;
   final List<FinanceReceipt> receipts;
@@ -32,12 +34,14 @@ class ResidentFinanceController extends ChangeNotifier {
 
   FinanceDashboard? _dashboard;
   FinanceFlat? _flat;
+  List<FinanceShop> _shops = const [];
   List<FinanceBill> _bills = const [];
   List<FinancePayment> _payments = const [];
   List<FinanceReceipt> _receipts = const [];
 
   Object? dashboardError;
   Object? flatError;
+  Object? shopsError;
   Object? billsError;
   Object? paymentsError;
   Object? receiptsError;
@@ -46,11 +50,22 @@ class ResidentFinanceController extends ChangeNotifier {
   bool isRefreshing = false;
   bool dashboardLoading = false;
   bool flatLoading = false;
+  bool shopsLoading = false;
   bool billsLoading = false;
   bool paymentsLoading = false;
   bool receiptsLoading = false;
   bool _disposed = false;
   int _refreshGeneration = 0;
+
+  String get _activeRole => _membership.role;
+  bool get isShopOwnerOnly => _activeRole == 'shop_owner';
+  bool get hasFlat => _activeRole == 'resident' && _membership.hasFlat;
+  bool get hasShops => _membership.hasShops;
+
+  String? get _listFlatIdFilter =>
+      _activeRole == 'resident' && !_membership.hasShops
+          ? _membership.flatId
+          : null;
 
   ResidentFinanceData? get data {
     final dashboard = _dashboard;
@@ -58,6 +73,7 @@ class ResidentFinanceController extends ChangeNotifier {
     return ResidentFinanceData(
       dashboard: dashboard,
       flat: _flat,
+      shops: _shops,
       bills: _bills,
       payments: _payments,
       receipts: _receipts,
@@ -68,18 +84,42 @@ class ResidentFinanceController extends ChangeNotifier {
 
   FinanceDashboard? get dashboard => _dashboard;
   FinanceFlat? get flat => _flat;
+  List<FinanceShop> get shops => _shops;
   List<FinanceBill> get bills => _bills;
+  List<FinanceBill> get flatBills =>
+      _bills.where((bill) => !bill.isShopBill).toList(growable: false);
+  List<FinanceBill> get shopBills =>
+      _bills.where((bill) => bill.isShopBill).toList(growable: false);
   List<FinancePayment> get payments => _payments;
   List<FinanceReceipt> get receipts => _receipts;
 
+  List<FinanceBill> billsForShop(String shopId) => _bills
+      .where((bill) => bill.shopId == shopId)
+      .toList(growable: false);
+
+  bool _hasValidScope() =>
+      (_activeRole == 'resident' &&
+          _membership.flatId != null &&
+          _membership.flatId!.isNotEmpty) ||
+      (_activeRole == 'shop_owner' && _membership.hasShops);
+
   Future<void> refresh() async {
-    if (_membership.role != 'resident') {
-      _setInvalidScope(StateError('A resident membership is required.'));
+    if (_activeRole != 'resident' && _activeRole != 'shop_owner') {
+      _setInvalidScope(
+        StateError('A resident or shop owner membership is required.'),
+      );
       return;
     }
-    if (_membership.flatId == null || _membership.flatId!.isEmpty) {
+    if (_activeRole == 'resident' &&
+        (_membership.flatId == null || _membership.flatId!.isEmpty)) {
       _setInvalidScope(
         StateError('Your resident flat is not linked to this membership.'),
+      );
+      return;
+    }
+    if (_activeRole == 'shop_owner' && !_membership.hasShops) {
+      _setInvalidScope(
+        StateError('No shops are linked to this shop owner membership.'),
       );
       return;
     }
@@ -88,12 +128,14 @@ class ResidentFinanceController extends ChangeNotifier {
     isLoading = true;
     isRefreshing = true;
     dashboardLoading = true;
-    flatLoading = true;
+    flatLoading = hasFlat;
+    shopsLoading = hasShops;
     billsLoading = true;
     paymentsLoading = true;
     receiptsLoading = true;
     dashboardError = null;
     flatError = null;
+    shopsError = null;
     billsError = null;
     paymentsError = null;
     receiptsError = null;
@@ -113,7 +155,8 @@ class ResidentFinanceController extends ChangeNotifier {
     _notifyListeners();
 
     await Future.wait([
-      _loadFlat(generation),
+      if (hasFlat) _loadFlat(generation),
+      if (hasShops) _loadShops(generation),
       _loadBills(generation),
       _loadPayments(generation),
       _loadReceipts(generation),
@@ -130,6 +173,12 @@ class ResidentFinanceController extends ChangeNotifier {
     flatError = null;
     flatLoading = true;
     return _retrySection(_loadFlat);
+  }
+
+  Future<void> retryShops() {
+    shopsError = null;
+    shopsLoading = true;
+    return _retrySection(_loadShops);
   }
 
   Future<void> retryBills() {
@@ -153,10 +202,7 @@ class ResidentFinanceController extends ChangeNotifier {
   Future<void> _retrySection(
     Future<void> Function(int generation) loader,
   ) async {
-    if (_membership.role != 'resident' ||
-        _membership.flatId == null ||
-        _membership.flatId!.isEmpty ||
-        _dashboard == null) {
+    if (!_hasValidScope() || _dashboard == null) {
       return refresh();
     }
     final generation = ++_refreshGeneration;
@@ -173,12 +219,17 @@ class ResidentFinanceController extends ChangeNotifier {
     try {
       final dashboard = await _repository.getDashboard(
         _membership.societyId,
-        role: 'resident',
+        role: _activeRole,
       );
       if (!_isCurrent(generation)) return false;
-      if (dashboard.role != 'resident' ||
-          (dashboard.flatId != null &&
-              dashboard.flatId != _membership.flatId)) {
+      if (dashboard.role != _activeRole) {
+        throw const FormatException(
+          'The server returned data for a different dashboard scope.',
+        );
+      }
+      if (_activeRole == 'resident' &&
+          dashboard.flatId != null &&
+          dashboard.flatId != _membership.flatId) {
         throw const FormatException(
           'The server returned data for a different dashboard scope.',
         );
@@ -199,7 +250,7 @@ class ResidentFinanceController extends ChangeNotifier {
       final flat = await _repository.getFlat(
         _membership.societyId,
         _membership.flatId!,
-        role: 'resident',
+        role: _activeRole,
       );
       if (!_isCurrent(generation)) return;
       if (flat.id != _membership.flatId ||
@@ -217,13 +268,34 @@ class ResidentFinanceController extends ChangeNotifier {
     }
   }
 
+  Future<void> _loadShops(int generation) async {
+    try {
+      final shops = await _repository.listShops(
+        _membership.societyId,
+        role: _activeRole,
+      );
+      if (!_isCurrent(generation)) return;
+      if (shops.any((shop) => shop.societyId != _membership.societyId)) {
+        throw const FormatException(
+          'The server returned shop information outside this membership scope.',
+        );
+      }
+      _shops = shops;
+      shopsError = null;
+    } catch (exception) {
+      if (_isCurrent(generation)) shopsError = exception;
+    } finally {
+      if (_isCurrent(generation)) shopsLoading = false;
+    }
+  }
+
   Future<void> _loadBills(int generation) async {
     try {
       final bills = await _loadPages(
         (page) => _repository.listBills(
           _membership.societyId,
-          role: 'resident',
-          flatId: _membership.flatId,
+          role: _activeRole,
+          flatId: _listFlatIdFilter,
           page: page,
           limit: 100,
         ),
@@ -243,8 +315,8 @@ class ResidentFinanceController extends ChangeNotifier {
       final payments = await _loadPages(
         (page) => _repository.listPayments(
           _membership.societyId,
-          role: 'resident',
-          flatId: _membership.flatId,
+          role: _activeRole,
+          flatId: _listFlatIdFilter,
           page: page,
           limit: 100,
         ),
@@ -264,8 +336,8 @@ class ResidentFinanceController extends ChangeNotifier {
       final receipts = await _loadPages(
         (page) => _repository.listReceipts(
           _membership.societyId,
-          role: 'resident',
-          flatId: _membership.flatId,
+          role: _activeRole,
+          flatId: _listFlatIdFilter,
           page: page,
           limit: 100,
         ),
@@ -289,6 +361,7 @@ class ResidentFinanceController extends ChangeNotifier {
     isRefreshing = false;
     dashboardLoading = false;
     flatLoading = false;
+    shopsLoading = false;
     billsLoading = false;
     paymentsLoading = false;
     receiptsLoading = false;
@@ -307,19 +380,19 @@ class ResidentFinanceController extends ChangeNotifier {
   }
 
   Future<FinanceBill> getBill(String billId) =>
-      _repository.getBill(_membership.societyId, billId, role: 'resident');
+      _repository.getBill(_membership.societyId, billId, role: _activeRole);
 
   Future<FinanceReceipt> getReceipt(String receiptId) => _repository.getReceipt(
     _membership.societyId,
     receiptId,
-    role: 'resident',
+    role: _activeRole,
   );
 
   Future<List<FinancePayment>> listBillPayments(String billId) async =>
       (await _repository.listPayments(
         _membership.societyId,
-        role: 'resident',
-        flatId: _membership.flatId,
+        role: _activeRole,
+        flatId: _listFlatIdFilter,
         billId: billId,
         limit: 100,
       )).items;
@@ -341,7 +414,7 @@ class ResidentFinanceController extends ChangeNotifier {
   Future<FinanceFlat> getResidentFlat() => _repository.getFlat(
     _membership.societyId,
     _membership.flatId!,
-    role: 'resident',
+    role: _activeRole,
   );
 
   Future<FinancePayment> submitOfflinePayment({
@@ -351,13 +424,13 @@ class ResidentFinanceController extends ChangeNotifier {
   }) => _repository.submitOfflinePayment(
     _membership.societyId,
     billId,
-    role: 'resident',
+    role: _activeRole,
     offlineMode: offlineMode,
     transactionReference: transactionReference,
   );
 
   Future<RazorpayOrder> createRazorpayOrder(String billId) => _repository
-      .createRazorpayOrder(_membership.societyId, billId, role: 'resident');
+      .createRazorpayOrder(_membership.societyId, billId, role: _activeRole);
 
   Future<({FinancePayment payment, List<FinanceReceipt> receipts})>
   verifyRazorpayPayment({
@@ -366,7 +439,7 @@ class ResidentFinanceController extends ChangeNotifier {
     required String signature,
   }) => _repository.verifyRazorpayPayment(
     _membership.societyId,
-    role: 'resident',
+    role: _activeRole,
     orderId: orderId,
     paymentId: paymentId,
     signature: signature,

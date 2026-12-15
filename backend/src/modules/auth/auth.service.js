@@ -1,10 +1,12 @@
 const mongoose = require('mongoose');
 const AppError = require('../../utils/appError');
 const { hashPassword, verifyPassword } = require('../../utils/password');
-const { signAccessToken, verifyJwtToken } = require('../../utils/jwt');
+const { signAccessToken } = require('../../utils/jwt');
 const User = require('../users/user.model');
 const Society = require('../societies/society.model');
 const Flat = require('../flats/flat.model');
+const Shop = require('../shops/shop.model');
+const ShopProfile = require('../shops/shopProfile.model');
 const Membership = require('../memberships/membership.model');
 const AuditLog = require('../audit/auditLog.model');
 const { toUserDTO } = require('./auth.dto');
@@ -12,113 +14,188 @@ const { toMembershipDTO } = require('../societies/society.dto');
 const { normalizeMembershipRoles } = require('../memberships/membership.roles');
 const { revokeToken } = require('./tokenBlacklist.service');
 const ResidentProfile = require('../residentProfiles/residentProfile.model');
-const { invitationCodesMatch } = require('../invitations/invitation.utils');
+const { activationCodesMatch } = require('../societies/activationCode.utils');
 
-const resolveRegistrationSocietyContext = async ({ email, invitationToken }) => {
-  const decoded = verifyJwtToken(invitationToken, 'society_invitation');
-  if (decoded.email !== email) {
-    throw new AppError(
-      'Invitation token email does not match registration email',
-      403
-    );
-  }
-
-  const society = await Society.findById(decoded.societyId);
-  if (!society || !society.isActive) {
-    throw new AppError('Invited society not found or inactive', 404);
-  }
-
-  if (decoded.flatId) {
-    const flat = await Flat.findOne({
-      _id: decoded.flatId,
-      society: decoded.societyId,
-    });
-    if (!flat) {
-      throw new AppError('Invited flat does not belong to society', 404);
-    }
-  }
-
-  return {
-    mode: 'invitation',
-    societyId: String(society._id),
-    flatId: decoded.flatId || null,
-    role: decoded.role,
-    invitedBy: decoded.invitedBy,
-  };
-};
+const withSession = (query, session) =>
+  session && typeof query?.session === 'function' ? query.session(session) : query;
 
 const registerUser = async (input) => {
-  if (input.mode === 'resident') {
-    if (process.env.RESIDENT_ONBOARDING_ENABLED !== 'true') {
-      throw new AppError(
-        'Resident onboarding is disabled until its database migration is approved and applied',
-        503
-      );
-    }
-    return registerResidentUser(input);
+  if (process.env.RESIDENT_ONBOARDING_ENABLED !== 'true') {
+    throw new AppError(
+      'Resident onboarding is disabled until its database migration is approved and applied',
+      503
+    );
   }
-  const { fullName, email, phone, password, invitationToken } = input;
+  return registerResidentUser(input);
+};
 
-  const existingUser = await User.findOne({ email });
-  if (existingUser) {
-    throw new AppError('An account with this email already exists', 409);
+const registerShopOwnerUser = async ({ profile, activationCode, password }) => {
+  const invalidActivation = () =>
+    new AppError('Username or society activation code is invalid', 401);
+
+  if (
+    !profile ||
+    profile.status !== 'eligible' ||
+    profile.user ||
+    !profile.society ||
+    !Array.isArray(profile.shops) ||
+    profile.shops.length === 0
+  ) {
+    throw invalidActivation();
   }
-
-  const societyContext = await resolveRegistrationSocietyContext({
-    email,
-    invitationToken,
-  });
 
   const passwordHash = await hashPassword(password);
-
+  const session = await mongoose.startSession();
   let user;
+  let membershipId;
+  let activationTime;
+
   try {
-    user = await User.create({
-      fullName,
-      email,
-      phone,
-      passwordHash,
+    await session.withTransaction(async () => {
+      activationTime = new Date();
+      const activeSociety = await Society.findOne({
+        _id: profile.society,
+        isActive: true,
+      })
+        .select('+activationCodeHash')
+        .session(session);
+
+      if (
+        !activeSociety ||
+        !activeSociety.activationCodeEnabled ||
+        !activationCodesMatch(activationCode, activeSociety.activationCodeHash)
+      ) {
+        throw invalidActivation();
+      }
+
+      const suspendedMembership = await withSession(
+        Membership.findOne({
+          society: profile.society,
+          shops: { $in: profile.shops },
+          status: 'suspended',
+        }),
+        session
+      );
+      if (suspendedMembership) {
+        throw new AppError('Suspended membership cannot be used to activate', 403);
+      }
+
+      const shops = await Shop.find({
+        _id: { $in: profile.shops },
+        society: profile.society,
+      }).session(session);
+      if (shops.length !== profile.shops.length) {
+        throw invalidActivation();
+      }
+
+      const [createdUser] = await User.create(
+        [
+          {
+            fullName: profile.ownerName,
+            email: profile.contactEmail || undefined,
+            phone: profile.contactPhone || undefined,
+            username: profile.username,
+            passwordHash,
+          },
+        ],
+        { session }
+      );
+      user = createdUser;
+
+      const claimedProfile = await ShopProfile.findOneAndUpdate(
+        {
+          _id: profile._id,
+          society: profile.society,
+          username: profile.username,
+          status: 'eligible',
+          user: null,
+        },
+        {
+          $set: {
+            status: 'active',
+            activatedAt: activationTime,
+            user: createdUser._id,
+          },
+        },
+        { new: true, runValidators: true, session }
+      );
+      if (!claimedProfile) throw invalidActivation();
+
+      const assignedMembershipRole =
+        profile.assignedMembershipRole || 'shop_owner';
+      const assignedRoles = normalizeMembershipRoles(assignedMembershipRole, [
+        'shop_owner',
+        assignedMembershipRole,
+      ]);
+
+      const createdMembership = new Membership({
+        user: createdUser._id,
+        society: profile.society,
+        flat: null,
+        shops: profile.shops,
+        role: assignedMembershipRole,
+        roles: assignedRoles,
+        status: 'active',
+        activatedAt: activationTime,
+      });
+
+      createdMembership.$locals.authorizedOperation = true;
+      await createdMembership.save({ session });
+      membershipId = createdMembership._id;
+
+      await AuditLog.create(
+        [
+          {
+            society: profile.society,
+            actor: createdUser._id,
+            action: 'SHOP_OWNER_ACCOUNT_ACTIVATED',
+            entityType: 'User',
+            entityId: createdUser._id,
+            metadata: {
+              profileId: String(profile._id),
+              membershipId: String(createdMembership._id),
+              shopIds: profile.shops.map((id) => String(id)),
+              activationMode: 'society_code',
+              assignedMembershipRole,
+              roles: assignedRoles,
+            },
+          },
+        ],
+        { session }
+      );
     });
   } catch (error) {
     if (error && error.code === 11000) {
-      throw new AppError('An account with this email already exists', 409);
+      throw invalidActivation();
     }
     throw error;
+  } finally {
+    await session.endSession();
   }
 
-  const membership = await Membership.create({
-    user: user._id,
-    society: societyContext.societyId,
-    flat: societyContext.flatId,
-    role: societyContext.role,
-    status: 'invited',
-    invitedBy: societyContext.invitedBy,
-  });
+  const membership = await Membership.findById(membershipId)
+    .populate('society')
+    .populate('flat')
+    .populate('shops');
 
-  await AuditLog.create({
-    society: societyContext.societyId,
-    actor: user._id,
-    action: 'USER_REGISTERED',
-    entityType: 'User',
-    entityId: user._id,
-    metadata: {
-      registrationMode: societyContext.mode,
-      membershipStatus: membership.status,
-    },
-  });
+  if (!membership) {
+    throw new AppError('Activated membership could not be loaded', 500);
+  }
 
   const { token, expiresIn } = signAccessToken(user._id);
+  const membershipDTO = toMembershipDTO(membership);
 
   return {
     accessToken: token,
     tokenType: 'Bearer',
     expiresIn,
     user: toUserDTO(user),
-    membership: membership ? toMembershipDTO(membership) : null,
+    membership: membershipDTO,
+    memberships: [membershipDTO],
   };
 };
 
-const registerResidentUser = async ({ username, invitationCode, password }) => {
+const registerResidentUser = async ({ username, activationCode, password }) => {
   const invalidActivation = () =>
     new AppError(
       'Username or society activation code is invalid',
@@ -127,8 +204,19 @@ const registerResidentUser = async ({ username, invitationCode, password }) => {
 
   const profile = await ResidentProfile.findOne({ username });
 
+  if (!profile) {
+    const shopProfile = await ShopProfile.findOne({ username });
+    if (shopProfile) {
+      return registerShopOwnerUser({
+        profile: shopProfile,
+        activationCode,
+        password,
+      });
+    }
+    throw invalidActivation();
+  }
+
   if (
-    !profile ||
     profile.status !== 'eligible' ||
     profile.user ||
     !profile.society ||
@@ -158,12 +246,24 @@ const registerResidentUser = async ({ username, invitationCode, password }) => {
       if (
         !activeSociety ||
         !activeSociety.activationCodeEnabled ||
-        !invitationCodesMatch(
-          invitationCode,
+        !activationCodesMatch(
+          activationCode,
           activeSociety.activationCodeHash
         )
       ) {
         throw invalidActivation();
+      }
+
+      const suspendedMembership = await withSession(
+        Membership.findOne({
+          society: profile.society,
+          flat: profile.flat,
+          status: 'suspended',
+        }),
+        session
+      );
+      if (suspendedMembership) {
+        throw new AppError('Suspended membership cannot be used to activate', 403);
       }
 
       const flat = await Flat.findOne({
@@ -262,7 +362,8 @@ const registerResidentUser = async ({ username, invitationCode, password }) => {
 
   const membership = await Membership.findById(membershipId)
     .populate('society')
-    .populate('flat');
+    .populate('flat')
+    .populate('shops');
 
   if (!membership) {
     throw new AppError('Activated membership could not be loaded', 500);
@@ -306,7 +407,8 @@ const loginUser = async ({ email, username, password }) => {
 
   const memberships = await Membership.find({ user: user._id })
     .populate('society')
-    .populate('flat');
+    .populate('flat')
+    .populate('shops');
 
   const activeMemberships = [];
   for (const membership of memberships) {
@@ -345,7 +447,8 @@ const logoutUser = ({ jti, exp }) => {
 const getCurrentUserProfile = async (userDTO) => {
   const memberships = await Membership.find({ user: userDTO.id })
     .populate('society')
-    .populate('flat');
+    .populate('flat')
+    .populate('shops');
 
   return {
     user: userDTO,
