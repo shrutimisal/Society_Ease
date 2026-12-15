@@ -8,7 +8,6 @@ token and an active membership in that society, and return the standard
 | --- | --- | --- |
 | `GET /flats` | Active member | Directory; residents receive only their assigned flat |
 | `GET /flats/:flatId` | Active member | Flat detail with resident access constrained to their assigned flat |
-| `PATCH /flats/:flatId/charges` | Secretary, Treasurer, Admin | Set or clear per-flat rate overrides |
 | `GET /maintenance-config` | Active member | Read society billing rates |
 | `PATCH /maintenance-config` | Secretary, Treasurer, Admin | Update one or more rate fields |
 | `POST /bills/generate` | Treasurer, Admin | Generate bills for every flat in one cycle |
@@ -23,21 +22,16 @@ token and an active membership in that society, and return the standard
 | `GET /receipts/:receiptId` | Active member | Receipt detail |
 | `GET /dashboard` | Active member | Role-scoped financial summary |
 
-Configuration fields are `maintenancePerSqFt`, `parkingPerSlot`,
-`waterPerSqFt`, `sinkingFundPerSqFt`, `repairFundPerSqFt`, `otherPerFlat`, and
-`dueDay` (integer from 1 through 28). Rates default to zero and `dueDay` defaults
-to 10. Bill generation requires a positive maintenance rate and positive area
-for every flat. The flat owner remains responsible when a flat is rented or
-empty; bills are attached to the flat. Optional flat fields `maintenanceRateOverride` and
-`parkingChargeOverride` override the society rates for that flat. The server
-calculates amounts and records a snapshot on every issued bill; later rate
-changes do not alter existing bills.
-
-Set either flat override to a non-negative number, or send `null` to clear it:
-
-```json
-{ "maintenanceRateOverride": 3.25, "parkingChargeOverride": null }
-```
+Configuration fields are `maintenanceMethod` (`fixed_per_flat` or `by_bhk`),
+`fixedMonthlyAmount`, `bhkRates` (array of `{ bhkType, amount }`),
+`parkingPerSlot`, `paymentCycle` (`monthly`), `interestRate`, `gracePeriodDays`,
+and `dueDay` (integer from 1 through 28). `parkingPerSlot` defaults to zero and
+`dueDay` defaults to 10. Bill generation requires `maintenanceMethod` (`fixed_per_flat`
+or `by_bhk`) with a positive applicable maintenance amount. Parking charges apply
+`parkingPerSlot` when a flat has an allocated `parkingNumber`. The flat owner
+remains responsible when a flat is rented or empty; bills are attached to the
+flat. The server calculates amounts and records a snapshot on every issued bill;
+later rate changes do not alter existing bills.
 
 Generate a cycle with:
 

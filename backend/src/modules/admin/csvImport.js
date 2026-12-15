@@ -48,7 +48,13 @@ const getCommitteeAssignmentWarnings = (rows, existingRoles = []) => {
   return warnings;
 };
 
-const parseCsv = (source) => {
+const parseCsv = (
+  source,
+  {
+    requiredHeaders = REQUIRED_HEADERS,
+    allowedHeaders = ALLOWED_HEADERS,
+  } = {}
+) => {
   if (typeof source !== 'string' || source.length === 0 || source.length > 1_000_000) {
     throw new Error('CSV content must be a non-empty string under 1 MB');
   }
@@ -92,8 +98,8 @@ const parseCsv = (source) => {
   if (new Set(headers).size !== headers.length) {
     throw new Error('CSV contains duplicate column headers');
   }
-  const missing = REQUIRED_HEADERS.filter((header) => !headers.includes(header));
-  const unknown = headers.filter((header) => !ALLOWED_HEADERS.has(header));
+  const missing = requiredHeaders.filter((header) => !headers.includes(header));
+  const unknown = headers.filter((header) => !allowedHeaders.has(header));
   if (missing.length || unknown.length) {
     throw new Error(
       [

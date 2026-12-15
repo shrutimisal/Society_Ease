@@ -1,24 +1,35 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/constants/demo_mode.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../data/society_provider.dart';
-import '../../resident/screens/resident_shell.dart';
+import '../../prototype/resident/screens/demo_resident_shell.dart';
 import '../../secretary/screens/secretary_shell.dart';
 import '../../treasurer/screens/treasurer_shell.dart';
+import '../data/auth_provider.dart';
 import 'login_screen.dart';
 
 class RoleSelectionScreen extends StatelessWidget {
   const RoleSelectionScreen({super.key});
 
+  bool _isAllowed(BuildContext context) {
+    if (SocietyProvider.maybeOf(context) == null) return false;
+    if (!DemoMode.enabled && AuthProvider.maybeOf(context) != null) {
+      return false;
+    }
+    return true;
+  }
+
   void _selectRole(BuildContext context, UserRole role) {
+    if (!_isAllowed(context)) return;
     final repo = SocietyProvider.read(context);
     repo.setRole(role);
 
     Widget targetShell;
     switch (role) {
       case UserRole.resident:
-        targetShell = const ResidentShell();
+        targetShell = const DemoResidentShell();
         break;
       case UserRole.treasurer:
         targetShell = const TreasurerShell();
@@ -35,7 +46,14 @@ class RoleSelectionScreen extends StatelessWidget {
   }
 
   void _logout(BuildContext context) {
-    Navigator.of(context).pushAndRemoveUntil(
+    final navigator = Navigator.of(context);
+    if (!DemoMode.enabled &&
+        AuthProvider.maybeOf(context) != null &&
+        navigator.canPop()) {
+      navigator.pop();
+      return;
+    }
+    navigator.pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const LoginScreen()),
       (route) => false,
     );
@@ -43,6 +61,41 @@ class RoleSelectionScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!_isAllowed(context)) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          backgroundColor: AppColors.surface,
+          elevation: 0,
+          title: const Text('Demo Mode Unavailable'),
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.lock_outline,
+                  size: 40,
+                  color: AppColors.navy,
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Demo role selection is disabled in authenticated builds and cannot bypass sign-in.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                OutlinedButton(
+                  onPressed: () => _logout(context),
+                  child: const Text('Return to Sign In'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final repo = SocietyProvider.of(context);
 
     return Scaffold(

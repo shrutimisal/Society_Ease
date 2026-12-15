@@ -156,7 +156,7 @@ void main() {
           expect(request.url.path, '/api/v1/auth/register');
           expect(jsonDecode(request.body), {
             'username': 'A-101-ABC',
-            'invitationCode': 'SE-7K9P-X4QM',
+            'activationCode': 'SE-7K9P-X4QM',
             'password': 'StrongPassword1',
             'confirmPassword': 'StrongPassword1',
           });
@@ -204,7 +204,7 @@ void main() {
 
       final session = await repository.register(
         username: 'a-101-abc',
-        invitationCode: 'se-7k9p-x4qm',
+        activationCode: 'se-7k9p-x4qm',
         password: 'StrongPassword1',
         confirmPassword: 'StrongPassword1',
       );

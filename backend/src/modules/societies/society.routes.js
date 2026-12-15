@@ -22,16 +22,6 @@ router.get(
   societyController.getMySocietyMembership
 );
 
-// Invite a member (existing user or unregistered email) — admin only
-router.post(
-  '/:societyId/members/invitations',
-  requireAuth,
-  requireActiveMembership('societyId'),
-  requireSocietyScope,
-  requireRole('admin'),
-  societyController.inviteMember
-);
-
 // List society members — officers only (admin, secretary, treasurer)
 router.get(
   '/:societyId/members',

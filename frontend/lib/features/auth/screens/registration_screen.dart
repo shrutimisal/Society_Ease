@@ -8,9 +8,9 @@ import '../widgets/auth_text_field.dart';
 import '../widgets/primary_button.dart';
 
 class RegistrationScreen extends StatefulWidget {
-  const RegistrationScreen({super.key, this.invitationCode});
+  const RegistrationScreen({super.key, this.activationCode});
 
-  final String? invitationCode;
+  final String? activationCode;
 
   @override
   State<RegistrationScreen> createState() => _RegistrationScreenState();
@@ -19,7 +19,7 @@ class RegistrationScreen extends StatefulWidget {
 class _RegistrationScreenState extends State<RegistrationScreen> {
   final _formKey = GlobalKey<FormState>();
   final _usernameController = TextEditingController();
-  final _invitationCodeController = TextEditingController();
+  final _activationCodeController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   String? _errorMessage;
@@ -29,13 +29,13 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   @override
   void initState() {
     super.initState();
-    _invitationCodeController.text = widget.invitationCode ?? '';
+    _activationCodeController.text = widget.activationCode ?? '';
   }
 
   @override
   void dispose() {
     _usernameController.dispose();
-    _invitationCodeController.dispose();
+    _activationCodeController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
     super.dispose();
@@ -57,10 +57,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     return null;
   }
 
-  String? _validateInvitationCode(String? value) {
+  String? _validateActivationCode(String? value) {
     if (!RegExp(r'^SE-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$')
         .hasMatch((value ?? '').trim().toUpperCase())) {
-      return 'Enter the valid invitation code provided to you';
+      return 'Enter the valid society activation code provided to you';
     }
     return null;
   }
@@ -84,7 +84,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     try {
       await controller.register(
         username: _usernameController.text,
-        invitationCode: _invitationCodeController.text,
+        activationCode: _activationCodeController.text,
         password: _passwordController.text,
         confirmPassword: _confirmPasswordController.text,
       );
@@ -141,7 +141,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         ),
                         const SizedBox(height: 8),
                         const Text(
-                          'Use the assigned username and one-time invitation code provided privately by your society administrator.',
+                          'Use the assigned username and society activation code provided privately by your society administrator.',
                           style: TextStyle(
                             color: AppColors.textSecondary,
                             fontSize: 15,
@@ -160,12 +160,12 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         ),
                         const SizedBox(height: 14),
                         AuthTextField(
-                          controller: _invitationCodeController,
-                          label: 'Invitation code',
+                          controller: _activationCodeController,
+                          label: 'Activation code',
                           hint: 'SE-7K9P-X4QM',
                           textCapitalization: TextCapitalization.characters,
                           textInputAction: TextInputAction.next,
-                          validator: _validateInvitationCode,
+                          validator: _validateActivationCode,
                         ),
                         const SizedBox(height: 14),
                         AuthTextField(

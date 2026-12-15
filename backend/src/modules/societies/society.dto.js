@@ -17,6 +17,7 @@ const toSocietyDTO = (society) => {
     pincode: society.pincode,
     totalWings: society.totalWings ?? 0,
     totalFlats: society.totalFlats ?? 0,
+    totalShops: society.totalShops ?? 0,
     wings: Array.isArray(society.wings) ? society.wings : [],
     isActive: Boolean(society.isActive),
   };
@@ -36,20 +37,36 @@ const toFlatDTO = (flat) => {
   };
 };
 
+const toShopDTO = (shop) => {
+  if (!shop) return null;
+  return {
+    id: toIdString(shop._id || shop.id),
+    societyId: toIdString(shop.society),
+    shopNumber: shop.shopNumber,
+    shopName: shop.shopName ?? null,
+    isActive: shop.isActive !== false,
+  };
+};
+
 const toMembershipDTO = (membership) => {
   if (!membership) return null;
   const roles = getMembershipRoles(membership);
+  const rawShops = Array.isArray(membership.shops) ? membership.shops : [];
+  const shopIds = rawShops.map((shop) => toIdString(shop)).filter(Boolean);
+  const populatedShops = rawShops
+    .filter((shop) => shop && typeof shop === 'object' && shop.shopNumber)
+    .map(toShopDTO);
 
   const dto = {
     id: toIdString(membership._id || membership.id),
     userId: toIdString(membership.user),
     societyId: toIdString(membership.society),
     flatId: toIdString(membership.flat),
+    shopIds,
     role: membership.role,
     roles,
     dashboardPermissions: getDashboardPermissions(roles),
     status: membership.status,
-    invitedBy: toIdString(membership.invitedBy),
     approvedBy: toIdString(membership.approvedBy),
     activatedAt: membership.activatedAt || null,
     createdAt: membership.createdAt || null,
@@ -79,11 +96,16 @@ const toMembershipDTO = (membership) => {
     dto.flat = toFlatDTO(membership.flat);
   }
 
+  if (populatedShops.length > 0) {
+    dto.shops = populatedShops;
+  }
+
   return dto;
 };
 
 module.exports = {
   toSocietyDTO,
   toFlatDTO,
+  toShopDTO,
   toMembershipDTO,
 };

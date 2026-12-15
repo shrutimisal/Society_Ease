@@ -9,17 +9,20 @@ const CONFIG_FIELDS = Object.freeze([
   'paymentCycle',
   'interestRate',
   'gracePeriodDays',
-  'maintenancePerSqFt',
   'parkingPerSlot',
-  'waterPerSqFt',
-  'sinkingFundPerSqFt',
-  'repairFundPerSqFt',
-  'otherPerFlat',
   'dueDay',
 ]);
-const FLAT_CHARGE_FIELDS = Object.freeze([
-  'maintenanceRateOverride',
-  'parkingChargeOverride',
+const SHOP_CONFIG_FIELDS = Object.freeze([
+  'fixedMonthlyAmount',
+  'paymentCycle',
+  'dueDay',
+  'interestRate',
+  'gracePeriodDays',
+]);
+const SHOP_FIELDS = Object.freeze([
+  'shopNumber',
+  'shopName',
+  'isActive',
 ]);
 
 const ensurePlainObject = (value, label) => {
@@ -103,23 +106,82 @@ const validateMaintenanceConfigInput = (body) => {
   return config;
 };
 
-const validateFlatChargeInput = (body) => {
-  ensurePlainObject(body, 'Flat charge configuration');
-  rejectUnknownFields(body, FLAT_CHARGE_FIELDS);
+const validateShopMaintenanceConfigInput = (body) => {
+  ensurePlainObject(body, 'Shop maintenance configuration');
+  rejectUnknownFields(body, SHOP_CONFIG_FIELDS);
   if (Object.keys(body).length === 0) {
-    throw new AppError('At least one flat charge override is required', 400);
+    throw new AppError('At least one shop configuration field is required', 400);
   }
-  const updates = {};
+
+  const config = {};
   for (const [field, value] of Object.entries(body)) {
-    if (
-      value !== null &&
-      (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1000000)
-    ) {
-      throw new AppError(`${field} must be null or a non-negative number`, 400);
+    if (field === 'paymentCycle') {
+      if (value !== 'monthly') {
+        throw new AppError('paymentCycle must be monthly', 400);
+      }
+      config[field] = value;
+      continue;
     }
-    updates[field] = value;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      throw new AppError(`${field} must be a non-negative number`, 400);
+    }
+    if (field === 'fixedMonthlyAmount') {
+      if (value <= 0 || value > 1000000) {
+        throw new AppError(
+          'fixedMonthlyAmount must be positive and within the supported maximum',
+          400
+        );
+      }
+    } else if (field === 'dueDay') {
+      if (!Number.isInteger(value) || value < 1 || value > 28) {
+        throw new AppError('dueDay must be an integer from 1 to 28', 400);
+      }
+    } else if (field === 'gracePeriodDays' && !Number.isInteger(value)) {
+      throw new AppError('gracePeriodDays must be a non-negative integer', 400);
+    }
+    config[field] = value;
   }
-  return updates;
+  return config;
+};
+
+const validateShopInput = (body, { isUpdate = false } = {}) => {
+  ensurePlainObject(body, 'Shop request');
+  rejectUnknownFields(body, SHOP_FIELDS);
+  if (Object.keys(body).length === 0) {
+    throw new AppError('At least one shop field is required', 400);
+  }
+  const result = {};
+
+  if (!isUpdate || body.shopNumber !== undefined) {
+    if (
+      typeof body.shopNumber !== 'string' ||
+      body.shopNumber.trim().length === 0 ||
+      body.shopNumber.trim().length > 30
+    ) {
+      throw new AppError('shopNumber is required and must be at most 30 characters', 400);
+    }
+    result.shopNumber = body.shopNumber.trim();
+  }
+
+  if (!isUpdate || body.shopName !== undefined) {
+    if (
+      typeof body.shopName !== 'string' ||
+      body.shopName.trim().length === 0 ||
+      body.shopName.trim().length > 100
+    ) {
+      throw new AppError('shopName is required and must be at most 100 characters', 400);
+    }
+    result.shopName = body.shopName.trim();
+  }
+
+  if (body.isActive !== undefined) {
+    if (typeof body.isActive !== 'boolean') {
+      throw new AppError('isActive must be a boolean', 400);
+    }
+    result.isActive = body.isActive;
+  }
+
+  return result;
 };
 
 const validateBillGenerationInput = (body) => {
@@ -236,6 +298,8 @@ const validateListQuery = (
   const allowed = [
     'status',
     'flatId',
+    'shopId',
+    'unitType',
     'page',
     'limit',
     'society',
@@ -253,11 +317,26 @@ const validateListQuery = (
     }
     result.status = query.status;
   }
+  if (query.unitType !== undefined) {
+    if (!['flat', 'shop'].includes(query.unitType)) {
+      throw new AppError('unitType must be "flat" or "shop"', 400);
+    }
+    result.unitType = query.unitType;
+  }
   if (query.flatId !== undefined) {
     if (!mongoose.Types.ObjectId.isValid(query.flatId)) {
       throw new AppError('Invalid flatId format', 400);
     }
     result.flatId = String(query.flatId);
+  }
+  if (query.shopId !== undefined) {
+    if (!mongoose.Types.ObjectId.isValid(query.shopId)) {
+      throw new AppError('Invalid shopId format', 400);
+    }
+    result.shopId = String(query.shopId);
+  }
+  if (result.flatId && result.shopId) {
+    throw new AppError('Cannot filter by both flatId and shopId', 400);
   }
   if (query.billId !== undefined) {
     if (!billId) {
@@ -288,6 +367,19 @@ const validateListQuery = (
   return result;
 };
 
+const validateShopListQuery = (query) => {
+  ensurePlainObject(query, 'Query');
+  rejectUnknownFields(query, ['isActive', 'society', 'societyId', 'role']);
+  const result = {};
+  if (query.isActive !== undefined) {
+    if (!['true', 'false'].includes(String(query.isActive))) {
+      throw new AppError('isActive must be true or false', 400);
+    }
+    result.isActive = String(query.isActive) === 'true';
+  }
+  return result;
+};
+
 const validateObjectId = (id, fieldName) => {
   if (!mongoose.Types.ObjectId.isValid(id)) {
     throw new AppError(`Invalid ${fieldName} format`, 400);
@@ -297,13 +389,16 @@ const validateObjectId = (id, fieldName) => {
 
 module.exports = {
   CONFIG_FIELDS,
-  FLAT_CHARGE_FIELDS,
+  SHOP_CONFIG_FIELDS,
+  SHOP_FIELDS,
   validateMaintenanceConfigInput,
-  validateFlatChargeInput,
+  validateShopMaintenanceConfigInput,
+  validateShopInput,
   validateBillGenerationInput,
   validateOfflinePaymentInput,
   validateVerificationInput,
   validateRazorpayVerificationInput,
   validateListQuery,
+  validateShopListQuery,
   validateObjectId,
 };

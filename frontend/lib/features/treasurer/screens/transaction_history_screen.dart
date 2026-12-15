@@ -5,7 +5,7 @@ import '../../../core/utils/currency_formatter.dart';
 import '../../../data/models/payment_model.dart';
 import '../../../data/models/receipt_model.dart';
 import '../../../data/society_provider.dart';
-import '../../resident/screens/receipt_details_screen.dart';
+import '../../prototype/resident/screens/demo_receipt_details_screen.dart';
 import '../../shared/widgets/empty_state.dart';
 import '../../shared/widgets/status_badge.dart';
 
@@ -298,7 +298,7 @@ class _LedgerCard extends StatelessWidget {
                 onPressed: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => ReceiptDetailsScreen(receipt: receipt!),
+                      builder: (_) => DemoReceiptDetailsScreen(receipt: receipt!),
                     ),
                   );
                 },

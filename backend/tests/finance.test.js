@@ -21,15 +21,17 @@ const {
 } = require('../src/modules/finance/finance.service');
 const Society = require('../src/modules/societies/society.model');
 const Flat = require('../src/modules/flats/flat.model');
+const Shop = require('../src/modules/shops/shop.model');
 const AuditLog = require('../src/modules/audit/auditLog.model');
 const {
   validateMaintenanceConfigInput,
-  validateFlatChargeInput,
   validateBillGenerationInput,
   validateOfflinePaymentInput,
   validateVerificationInput,
   validateListQuery,
 } = require('../src/modules/finance/finance.validation');
+const financeValidation = require('../src/modules/finance/finance.validation');
+const financeRouter = require('../src/modules/finance/finance.routes');
 const { toPaymentDTO } = require('../src/modules/finance/finance.dto');
 const {
   requireRole,
@@ -62,7 +64,8 @@ describe('[Unit] Finance API validation and calculation', () => {
     mock.method(Bill, 'exists', async () => null);
     mock.method(Society, 'findById', async () => ({
       maintenanceConfig: {
-        maintenancePerSqFt: 2,
+        maintenanceMethod: 'fixed_per_flat',
+        fixedMonthlyAmount: 2400,
         dueDay: 28,
       },
     }));
@@ -105,19 +108,33 @@ describe('[Unit] Finance API validation and calculation', () => {
     }
   });
 
-  test('validates finite, non-negative financial configuration and safe due day', () => {
+  test('validates finite, non-negative financial configuration, safe due day, and rejects removed area/flat rate fields', () => {
     assert.deepStrictEqual(
       validateMaintenanceConfigInput({
-        maintenancePerSqFt: 2.5,
+        maintenanceMethod: 'fixed_per_flat',
+        fixedMonthlyAmount: 2400,
         parkingPerSlot: 500,
         dueDay: 15,
       }),
-      { maintenancePerSqFt: 2.5, parkingPerSlot: 500, dueDay: 15 }
+      {
+        maintenanceMethod: 'fixed_per_flat',
+        fixedMonthlyAmount: 2400,
+        parkingPerSlot: 500,
+        dueDay: 15,
+      }
     );
-    assert.throws(
-      () => validateMaintenanceConfigInput({ maintenancePerSqFt: -1 }),
-      AppError
-    );
+    for (const removedField of [
+      'maintenancePerSqFt',
+      'waterPerSqFt',
+      'sinkingFundPerSqFt',
+      'repairFundPerSqFt',
+      'otherPerFlat',
+    ]) {
+      assert.throws(
+        () => validateMaintenanceConfigInput({ [removedField]: 2 }),
+        /not allowed/
+      );
+    }
     assert.throws(
       () => validateMaintenanceConfigInput({ dueDay: 31 }),
       /dueDay/
@@ -183,22 +200,13 @@ describe('[Unit] Finance API validation and calculation', () => {
     );
   });
 
-  test('validates flat-specific charge overrides and supports clearing them', () => {
-    assert.deepStrictEqual(
-      validateFlatChargeInput({
-        maintenanceRateOverride: 3.25,
-        parkingChargeOverride: null,
-      }),
-      { maintenanceRateOverride: 3.25, parkingChargeOverride: null }
+  test('removes per-flat rate override validation and route endpoint', () => {
+    assert.strictEqual(financeValidation.FLAT_CHARGE_FIELDS, undefined);
+    assert.strictEqual(financeValidation.validateFlatChargeInput, undefined);
+    const hasFlatChargesRoute = financeRouter.stack.some(
+      (layer) => layer.route?.path === '/flats/:flatId/charges'
     );
-    assert.throws(
-      () => validateFlatChargeInput({ maintenanceRateOverride: -1 }),
-      /non-negative/
-    );
-    assert.throws(
-      () => validateFlatChargeInput({ totalAmount: 1 }),
-      /not allowed/
-    );
+    assert.strictEqual(hasFlatChargesRoute, false);
   });
 
   test('validates bill-scoped payment history filters', () => {
@@ -256,59 +264,69 @@ describe('[Unit] Finance API validation and calculation', () => {
     );
   });
 
-  test('calculates server-owned charges and applies per-flat overrides', () => {
+  test('calculates server-owned charges with approved methods only and ignores legacy area/override values', () => {
+    assert.throws(
+      () =>
+        calculateBillCharges(
+          { wing: 'A', flatNumber: '101', areaSqFt: 1000, parkingNumber: 'P-1' },
+          { parkingPerSlot: 500 }
+        ),
+      (error) => error instanceof AppError && error.statusCode === 409
+    );
+
     const calculated = calculateBillCharges(
       {
         wing: 'A',
         flatNumber: '101',
         areaSqFt: 1000,
+        flatType: '2BHK',
         parkingNumber: 'P-1',
-        maintenanceRateOverride: 3,
-        parkingChargeOverride: 650,
+        maintenanceRateOverride: 99,
+        parkingChargeOverride: 999,
       },
       {
-        maintenancePerSqFt: 2.5,
+        maintenanceMethod: 'fixed_per_flat',
+        fixedMonthlyAmount: 3000,
         parkingPerSlot: 500,
-        waterPerSqFt: 0.2,
-        sinkingFundPerSqFt: 0.1,
-        repairFundPerSqFt: 0.05,
-        otherPerFlat: 100,
+        dueDay: 10,
       }
     );
     assert.deepStrictEqual(calculated.chargeBreakdown, {
       maintenance: 3000,
-      water: 200,
-      sinkingFund: 100,
-      repairFund: 50,
-      parking: 650,
-      other: 100,
+      water: 0,
+      sinkingFund: 0,
+      repairFund: 0,
+      parking: 500,
+      other: 0,
     });
 
-    assert.strictEqual(calculated.totalAmount, 4100);
+    assert.strictEqual(calculated.totalAmount, 3500);
     assert.strictEqual(
       calculated.billingCalculationSnapshot.flatMaintenanceOverrideApplied,
-      true
+      undefined
     );
     assert.strictEqual(
       calculated.billingCalculationSnapshot.flatParkingOverrideApplied,
-      true
+      undefined
+    );
+    assert.strictEqual(
+      calculated.billingCalculationSnapshot.rates.maintenancePerSqFt,
+      undefined
     );
   });
 
   test('never calculates parking charges for a flat without an allocated slot', () => {
     const calculated = calculateBillCharges(
-      { wing: 'B', flatNumber: '202', areaSqFt: 700, parkingNumber: null },
+      { wing: 'B', flatNumber: '202', areaSqFt: 700, flatType: '1BHK', parkingNumber: null },
       {
-        maintenancePerSqFt: 2,
+        maintenanceMethod: 'by_bhk',
+        bhkRates: [{ bhkType: '1BHK', amount: 1800 }],
         parkingPerSlot: 500,
-        waterPerSqFt: 0,
-        sinkingFundPerSqFt: 0,
-        repairFundPerSqFt: 0,
-        otherPerFlat: 0,
+        dueDay: 10,
       }
     );
     assert.strictEqual(calculated.chargeBreakdown.parking, 0);
-    assert.strictEqual(calculated.totalAmount, 1400);
+    assert.strictEqual(calculated.totalAmount, 1800);
   });
 
   test('omits payer and gateway identifiers from payment response DTOs', () => {
@@ -660,20 +678,16 @@ describe('[Unit] Finance API validation and calculation', () => {
         areaSqFt: 600,
         rates: {
           maintenanceMethod: 'by_bhk',
-          maintenancePerSqFt: null,
           fixedMonthlyAmount: null,
           bhkRates: [
             { bhkType: '1BHK', amount: 2000 },
             { bhkType: '2BHK', amount: 3000 },
           ],
-          waterPerSqFt: 0,
-          sinkingFundPerSqFt: 0,
-          repairFundPerSqFt: 0,
           parkingPerSlot: 500,
-          otherPerFlat: 0,
+          dueDay: 10,
+          interestRate: null,
+          gracePeriodDays: null,
         },
-        flatMaintenanceOverrideApplied: false,
-        flatParkingOverrideApplied: false,
       },
     };
     let billMatch;
@@ -838,6 +852,10 @@ describe('[Unit] Finance API validation and calculation', () => {
     mock.method(Flat, 'countDocuments', async (match) => {
       assert.deepStrictEqual(match, { society: societyId });
       return 12;
+    });
+    mock.method(Shop, 'countDocuments', async (match) => {
+      assert.deepStrictEqual(match.society, societyId);
+      return 0;
     });
     mock.method(Bill, 'find', (match) => {
       assert.deepStrictEqual(match, { society: societyId });

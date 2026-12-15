@@ -4,7 +4,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../data/models/flat_model.dart';
 import '../../../data/society_provider.dart';
-import '../../resident/screens/bill_details_screen.dart';
+import '../../prototype/resident/screens/demo_bill_details_screen.dart';
 import '../../shared/widgets/status_badge.dart';
 
 class FlatDetailsScreen extends StatelessWidget {
@@ -231,7 +231,7 @@ class FlatDetailsScreen extends StatelessWidget {
                             onPressed: () {
                               Navigator.of(context).push(
                                 MaterialPageRoute(
-                                  builder: (_) => BillDetailsScreen(bill: b),
+                                  builder: (_) => DemoBillDetailsScreen(bill: b),
                                 ),
                               );
                             },

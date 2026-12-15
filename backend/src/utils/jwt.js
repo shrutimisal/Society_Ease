@@ -5,7 +5,6 @@ const AppError = require('./appError');
 const JWT_ALGORITHM = 'HS256';
 const JWT_ISSUER = 'society-ease-api';
 const DEFAULT_ACCESS_EXPIRES_IN = '15m';
-const DEFAULT_INVITE_EXPIRES_IN = '7d';
 
 const getJwtSecret = () => {
   const secret = process.env.JWT_SECRET;
@@ -53,47 +52,9 @@ const signAccessToken = (userId) => {
 };
 
 /**
- * Signs an admin-issued invitation token for onboarding unregistered users into a society.
- * @param {{ email: string, societyId: string, role: string, flatId?: string|null, invitedBy: string }} payload
- * @returns {{ token: string, expiresIn: string }}
- */
-const signInvitationToken = ({
-  email,
-  societyId,
-  role,
-  flatId = null,
-  invitedBy,
-}) => {
-  const secret = getJwtSecret();
-  const jti = crypto.randomUUID();
-  const expiresIn =
-    process.env.JWT_INVITE_EXPIRES_IN || DEFAULT_INVITE_EXPIRES_IN;
-
-  const token = jwt.sign(
-    {
-      type: 'society_invitation',
-      jti,
-      email: String(email).trim().toLowerCase(),
-      societyId: String(societyId),
-      role,
-      flatId: flatId ? String(flatId) : null,
-      invitedBy: String(invitedBy),
-    },
-    secret,
-    {
-      algorithm: JWT_ALGORITHM,
-      issuer: JWT_ISSUER,
-      expiresIn,
-    }
-  );
-
-  return { token, expiresIn };
-};
-
-/**
  * Verifies a JWT and ensures its token type matches expectation.
  * @param {string} token
- * @param {'access'|'society_invitation'} expectedType
+ * @param {'access'} expectedType
  * @returns {object}
  */
 const verifyJwtToken = (token, expectedType) => {
@@ -123,6 +84,5 @@ module.exports = {
   JWT_ALGORITHM,
   JWT_ISSUER,
   signAccessToken,
-  signInvitationToken,
   verifyJwtToken,
 };

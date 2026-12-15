@@ -12,13 +12,18 @@ abstract final class ApiEndpoints {
   static String flats(String societyId) => '${society(societyId)}/flats';
   static String flat(String societyId, String flatId) =>
       '${flats(societyId)}/$flatId';
-  static String flatChargeOverrides(String societyId, String flatId) =>
-      '${flat(societyId, flatId)}/charges';
+  static String shops(String societyId) => '${society(societyId)}/shops';
+  static String shop(String societyId, String shopId) =>
+      '${shops(societyId)}/$shopId';
   static String maintenanceConfig(String societyId) =>
       '${society(societyId)}/maintenance-config';
+  static String shopMaintenanceConfig(String societyId) =>
+      '${society(societyId)}/shop-maintenance-config';
   static String dashboard(String societyId) =>
       '${society(societyId)}/dashboard';
   static String bills(String societyId) => '${society(societyId)}/bills';
+  static String shopBillsGenerate(String societyId) =>
+      '${society(societyId)}/shop-bills/generate';
   static String bill(String societyId, String billId) =>
       '${bills(societyId)}/$billId';
   static String offlinePayment(String societyId, String billId) =>

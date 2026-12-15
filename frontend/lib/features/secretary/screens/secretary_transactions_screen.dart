@@ -4,7 +4,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../data/models/receipt_model.dart';
 import '../../../data/society_provider.dart';
-import '../../resident/screens/receipt_details_screen.dart';
+import '../../prototype/resident/screens/demo_receipt_details_screen.dart';
 import '../../shared/widgets/empty_state.dart';
 import '../../shared/widgets/status_badge.dart';
 
@@ -209,7 +209,8 @@ class _SecretaryTransactionsScreenState
                                   onPressed: () {
                                     Navigator.of(context).push(
                                       MaterialPageRoute(
-                                        builder: (_) => ReceiptDetailsScreen(
+                                        builder: (_) =>
+                                            DemoReceiptDetailsScreen(
                                           receipt: receipt!,
                                         ),
                                       ),

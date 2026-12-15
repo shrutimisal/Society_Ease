@@ -66,6 +66,12 @@ class FinanceDashboardPage extends StatelessWidget {
             value: '${dashboard.flatCount}',
             icon: Icons.apartment_outlined,
           ),
+          if (dashboard.shopCount > 0 || dashboard.shopSummary != null)
+            FinanceMetricCard(
+              label: 'Total shops',
+              value: '${dashboard.activeShopCount} / ${dashboard.shopCount}',
+              icon: Icons.storefront_outlined,
+            ),
           FinanceMetricCard(
             label: 'Total billed',
             value: financeMoney(dashboard.billedAmount),
@@ -133,9 +139,27 @@ class FinanceDashboardPage extends StatelessWidget {
                   );
                 },
               ),
+              if (dashboard.residentialSummary != null ||
+                  dashboard.shopSummary != null) ...[
+                const SizedBox(height: 24),
+                const _DashboardSectionTitle(
+                  title: 'Residential vs Shop collections',
+                  subtitle:
+                      'Residential and commercial shop collections alongside the combined society total',
+                ),
+                const SizedBox(height: 10),
+                _CollectionSplitSection(
+                  residential: dashboard.residentialSummary,
+                  shop: dashboard.shopSummary,
+                  combined: dashboard.combinedSummary,
+                  fallbackCollected: dashboard.collectedAmount,
+                  fallbackOutstanding: dashboard.outstandingAmount,
+                  fallbackBilled: dashboard.billedAmount,
+                ),
+              ],
               if (membership.role == 'secretary') ...[
                 const SizedBox(height: 24),
-                _DashboardSectionTitle(
+                const _DashboardSectionTitle(
                   title: 'Flat payment overview',
                   subtitle:
                       'Counts are based on distinct flats with issued bills',
@@ -191,6 +215,57 @@ class FinanceDashboardPage extends StatelessWidget {
                       );
                     },
                   ),
+                if (dashboard.shopCompliance != null) ...[
+                  const SizedBox(height: 24),
+                  const _DashboardSectionTitle(
+                    title: 'Shop payment overview',
+                    subtitle:
+                        'Counts are based on distinct commercial shops with issued bills',
+                  ),
+                  const SizedBox(height: 10),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final columns = constraints.maxWidth < 360 ? 1 : 2;
+                      final width =
+                          (constraints.maxWidth - ((columns - 1) * 12)) /
+                          columns;
+                      final summary = dashboard.shopCompliance!;
+                      final cards = [
+                        FinanceMetricCard(
+                          label: 'Shops billed',
+                          value: '${summary.billedShops}',
+                          icon: Icons.storefront_outlined,
+                        ),
+                        FinanceMetricCard(
+                          label: 'Shops settled',
+                          value: '${summary.fullyPaidShops}',
+                          icon: Icons.verified_outlined,
+                          color: AppColors.success,
+                        ),
+                        FinanceMetricCard(
+                          label: 'Shops with dues',
+                          value: '${summary.shopsWithOutstanding}',
+                          icon: Icons.pending_actions_outlined,
+                          color: AppColors.blue,
+                        ),
+                        FinanceMetricCard(
+                          label: 'Overdue shops',
+                          value: '${summary.overdueShops}',
+                          icon: Icons.warning_amber_outlined,
+                          color: AppColors.error,
+                        ),
+                      ];
+                      return Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          for (final card in cards)
+                            SizedBox(width: width, child: card),
+                        ],
+                      );
+                    },
+                  ),
+                ],
               ],
               const SizedBox(height: 24),
               _DashboardSectionTitle(
@@ -317,7 +392,9 @@ class _DashboardTransactions extends StatelessWidget {
             ),
             subtitle: Text(
               [
-                if (payment.wing != null || payment.flatNumber != null)
+                if (payment.isShopPayment)
+                  '${payment.unitDisplayLabel} · Commercial'
+                else if (payment.wing != null || payment.flatNumber != null)
                   'Flat ${payment.wing == null ? '' : '${payment.wing}-'}${payment.flatNumber ?? ''}',
                 '${_dateLabel(payment.createdAt)} · ${_paymentMethodLabel(payment)}',
                 if (payment.transactionReference?.isNotEmpty == true)
@@ -417,3 +494,179 @@ String _paymentMethodLabel(FinancePayment payment) =>
 
 String _roleName(String role) =>
     role.isEmpty ? role : '${role[0].toUpperCase()}${role.substring(1)}';
+
+class _CollectionSplitSection extends StatelessWidget {
+  const _CollectionSplitSection({
+    this.residential,
+    this.shop,
+    this.combined,
+    required this.fallbackCollected,
+    required this.fallbackOutstanding,
+    required this.fallbackBilled,
+  });
+
+  final FinanceUnitDashboardSummary? residential;
+  final FinanceUnitDashboardSummary? shop;
+  final FinanceUnitDashboardSummary? combined;
+  final double fallbackCollected;
+  final double fallbackOutstanding;
+  final double fallbackBilled;
+
+  @override
+  Widget build(BuildContext context) {
+    final res = residential;
+    final shp = shop;
+    final tot = combined;
+    return Column(
+      children: [
+        if (res != null)
+          _UnitSplitCard(
+            title: 'Residential (Flats)',
+            icon: Icons.apartment_outlined,
+            collected: res.collectedAmount,
+            billed: res.billedAmount,
+            outstanding: res.outstandingAmount,
+            pendingCount: res.pendingVerificationCount,
+          ),
+        if (shp != null) ...[
+          const SizedBox(height: 10),
+          _UnitSplitCard(
+            title: 'Commercial (Shops)',
+            icon: Icons.storefront_outlined,
+            collected: shp.collectedAmount,
+            billed: shp.billedAmount,
+            outstanding: shp.outstandingAmount,
+            pendingCount: shp.pendingVerificationCount,
+          ),
+        ],
+        const SizedBox(height: 10),
+        _UnitSplitCard(
+          title: 'Combined Society Total',
+          icon: Icons.account_balance_outlined,
+          collected: tot?.collectedAmount ?? fallbackCollected,
+          billed: tot?.billedAmount ?? fallbackBilled,
+          outstanding: tot?.outstandingAmount ?? fallbackOutstanding,
+          pendingCount: tot?.pendingVerificationCount ?? 0,
+          highlighted: true,
+        ),
+      ],
+    );
+  }
+}
+
+class _UnitSplitCard extends StatelessWidget {
+  const _UnitSplitCard({
+    required this.title,
+    required this.icon,
+    required this.collected,
+    required this.billed,
+    required this.outstanding,
+    required this.pendingCount,
+    this.highlighted = false,
+  });
+
+  final String title;
+  final IconData icon;
+  final double collected;
+  final double billed;
+  final double outstanding;
+  final int pendingCount;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: EdgeInsets.zero,
+    color: highlighted ? AppColors.blueSoft : AppColors.surface,
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: AppColors.navy, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.navy,
+                  ),
+                ),
+              ),
+              if (pendingCount > 0)
+                Text(
+                  '$pendingCount pending',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AppColors.blue,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _SplitFigure(
+                  label: 'Collected',
+                  value: financeMoney(collected),
+                  color: AppColors.success,
+                ),
+              ),
+              Expanded(
+                child: _SplitFigure(
+                  label: 'Pending Dues',
+                  value: financeMoney(outstanding),
+                  color: AppColors.blue,
+                ),
+              ),
+              Expanded(
+                child: _SplitFigure(
+                  label: 'Billed',
+                  value: financeMoney(billed),
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _SplitFigure extends StatelessWidget {
+  const _SplitFigure({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        label,
+        style: Theme.of(
+          context,
+        ).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
+      ),
+      const SizedBox(height: 2),
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(
+          value,
+          style: TextStyle(fontWeight: FontWeight.w700, color: color),
+        ),
+      ),
+    ],
+  );
+}

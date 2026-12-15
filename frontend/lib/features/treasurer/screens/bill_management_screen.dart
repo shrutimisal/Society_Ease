@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../data/society_provider.dart';
-import '../../resident/screens/bill_details_screen.dart';
+import '../../prototype/resident/screens/demo_bill_details_screen.dart';
 import '../../shared/widgets/empty_state.dart';
 import '../../shared/widgets/status_badge.dart';
 import 'generate_bills_screen.dart';
@@ -208,7 +208,8 @@ class _BillManagementScreenState extends State<BillManagementScreen> {
                             onTap: () {
                               Navigator.of(context).push(
                                 MaterialPageRoute(
-                                  builder: (_) => BillDetailsScreen(bill: bill),
+                                  builder: (_) =>
+                                      DemoBillDetailsScreen(bill: bill),
                                 ),
                               );
                             },

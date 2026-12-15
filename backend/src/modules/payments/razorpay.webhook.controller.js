@@ -2,7 +2,6 @@ const crypto = require('crypto');
 const AppError = require('../../utils/appError');
 const RazorpayGateway = require('./razorpay.service');
 const financeService = require('../finance/finance.service');
-const PaymentWebhookEvent = require('./paymentWebhookEvent.model');
 
 const handleRazorpayWebhook = async (req, res, next) => {
   try {
@@ -38,18 +37,14 @@ const handleRazorpayWebhook = async (req, res, next) => {
     if (!claimed.event) {
       throw new AppError('Razorpay webhook could not be durably accepted', 503);
     }
-    if (claimed.duplicate) {
-      if (claimed.event.status === 'completed' || claimed.event.status === 'processing') {
+    if (claimed.duplicate && !claimed.reclaimed) {
+      if (claimed.event.status === 'completed' && !claimed.inFlight) {
         return res.status(200).json({ success: true, data: { accepted: true, duplicate: true } });
       }
-      const reclaimed = await PaymentWebhookEvent.findOneAndUpdate(
-        { _id: claimed.event._id, status: 'failed' },
-        { $set: { status: 'processing', failureMessage: null } },
-        { new: true }
-      );
-      if (!reclaimed) {
-        return res.status(200).json({ success: true, data: { accepted: true, duplicate: true } });
-      }
+      return res.status(503).json({
+        success: false,
+        message: 'Razorpay webhook is currently being processed or awaiting retry',
+      });
     }
 
     try {
@@ -57,12 +52,17 @@ const handleRazorpayWebhook = async (req, res, next) => {
         eventType,
         payload: payload.payload || {},
       });
-      await financeService.markWebhookEvent({ eventId, status: 'completed' });
+      await financeService.markWebhookEvent({
+        eventId,
+        status: 'completed',
+        processingToken: claimed.processingToken,
+      });
     } catch (error) {
       await financeService.markWebhookEvent({
         eventId,
         status: 'failed',
         failureMessage: 'Gateway event processing failed',
+        processingToken: claimed.processingToken,
       }).catch(() => {});
       return res.status(503).json({
         success: false,

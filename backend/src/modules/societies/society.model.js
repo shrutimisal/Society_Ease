@@ -19,13 +19,38 @@ const maintenanceConfigSchema = new mongoose.Schema(
     paymentCycle: { type: String, enum: ['monthly'], default: 'monthly' },
     interestRate: { type: Number, min: 0 },
     gracePeriodDays: { type: Number, min: 0, validate: Number.isInteger },
-    maintenancePerSqFt: { type: Number, min: 0, default: 0 },
     parkingPerSlot: { type: Number, min: 0, default: 0 },
-    waterPerSqFt: { type: Number, min: 0, default: 0 },
-    sinkingFundPerSqFt: { type: Number, min: 0, default: 0 },
-    repairFundPerSqFt: { type: Number, min: 0, default: 0 },
-    otherPerFlat: { type: Number, min: 0, default: 0 },
     dueDay: { type: Number, min: 1, max: 28, default: 10 },
+  },
+  { _id: false }
+);
+
+const shopMaintenanceConfigSchema = new mongoose.Schema(
+  {
+    fixedMonthlyAmount: {
+      type: Number,
+      min: [0.01, 'Shop maintenance amount must be positive'],
+    },
+    paymentCycle: { type: String, enum: ['monthly'], default: 'monthly' },
+    dueDay: {
+      type: Number,
+      min: [1, 'Shop due day must be between 1 and 28'],
+      max: [28, 'Shop due day must be between 1 and 28'],
+      default: 10,
+      validate: {
+        validator: (value) => value === undefined || value === null || Number.isInteger(value),
+        message: 'Shop due day must be an integer',
+      },
+    },
+    interestRate: { type: Number, min: 0 },
+    gracePeriodDays: {
+      type: Number,
+      min: 0,
+      validate: {
+        validator: (value) => value === undefined || value === null || Number.isInteger(value),
+        message: 'Shop grace period days must be an integer',
+      },
+    },
   },
   { _id: false }
 );
@@ -89,12 +114,22 @@ const societySchema = new mongoose.Schema(
       min: [0, 'Total flats cannot be negative'],
       validate: { validator: Number.isInteger, message: 'Total flats must be an integer' },
     },
+    totalShops: {
+      type: Number,
+      default: 0,
+      min: [0, 'Total shops cannot be negative'],
+      validate: { validator: Number.isInteger, message: 'Total shops must be an integer' },
+    },
     wings: {
       type: [{ type: String, trim: true }],
       default: [],
     },
     maintenanceConfig: {
       type: maintenanceConfigSchema,
+      default: () => ({}),
+    },
+    shopMaintenanceConfig: {
+      type: shopMaintenanceConfigSchema,
       default: () => ({}),
     },
     isActive: {

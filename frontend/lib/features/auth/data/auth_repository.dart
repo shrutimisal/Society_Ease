@@ -63,13 +63,13 @@ class AuthRepository {
 
   Future<AuthSession> register({
     required String username,
-    required String invitationCode,
+    required String activationCode,
     required String password,
     required String confirmPassword,
   }) async {
     final body = <String, Object?>{
       'username': username.trim().toUpperCase(),
-      'invitationCode': invitationCode.trim().toUpperCase(),
+      'activationCode': activationCode.trim().toUpperCase(),
       'password': password,
       'confirmPassword': confirmPassword,
     };

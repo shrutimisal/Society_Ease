@@ -6,7 +6,10 @@ const {
   toSocietyDTO,
   toMembershipDTO,
 } = require('../modules/societies/society.dto');
-const { getDashboardPermissions } = require('../modules/memberships/membership.roles');
+const {
+  getDashboardPermissions,
+  isDashboardCapableRole,
+} = require('../modules/memberships/membership.roles');
 
 /**
  * Middleware requiring that the authenticated user holds an ACTIVE membership
@@ -121,9 +124,16 @@ const resolveMembershipRole = ({ required = false, dashboardOnly = false } = {})
           403
         );
       }
+      if (role === 'shop_owner' && membershipRoles.includes('resident')) {
+        throw new AppError(
+          'Access denied: residents with shops must use their Resident role',
+          403
+        );
+      }
       if (
         dashboardOnly &&
-        !getDashboardPermissions(membershipRoles).includes(role)
+        (!isDashboardCapableRole(role) ||
+          !getDashboardPermissions(membershipRoles).includes(role))
       ) {
         throw new AppError(
           'Access denied: the selected role cannot access a finance dashboard',

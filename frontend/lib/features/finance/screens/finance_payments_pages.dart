@@ -34,12 +34,15 @@ class _PaymentHistoryPageState extends State<PaymentHistoryPage> {
     _future = _load();
   }
 
+  String? get _scopedFlatId =>
+      widget.membership.role == 'resident' && !widget.membership.hasShops
+          ? widget.membership.flatId
+          : null;
+
   Future<FinancePage<FinancePayment>> _load() => widget.repository.listPayments(
     widget.membership.societyId,
     role: widget.membership.role,
-    flatId: widget.membership.role == 'resident'
-        ? widget.membership.flatId
-        : null,
+    flatId: _scopedFlatId,
   );
 
   Future<void> _refresh() async {
@@ -60,9 +63,7 @@ class _PaymentHistoryPageState extends State<PaymentHistoryPage> {
       final page = await widget.repository.listPayments(
         widget.membership.societyId,
         role: widget.membership.role,
-        flatId: widget.membership.role == 'resident'
-            ? widget.membership.flatId
-            : null,
+        flatId: _scopedFlatId,
         page: (_additionalPayments.length + data.items.length) ~/ 100 + 1,
       );
       if (mounted) setState(() => _additionalPayments.addAll(page.items));
@@ -200,7 +201,17 @@ class _PaymentCard extends StatelessWidget {
           if (showFlat) ...[
             const SizedBox(height: 4),
             Text(
-              'Flat: ${payment.wing == null ? '' : '${payment.wing}-'}${payment.flatNumber ?? payment.flatId}',
+              payment.isShopPayment
+                  ? '${payment.unitDisplayLabel} · Commercial'
+                  : 'Flat: ${payment.wing == null ? '' : '${payment.wing}-'}${payment.flatNumber ?? payment.flatId ?? ''}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ] else if (payment.isShopPayment) ...[
+            const SizedBox(height: 4),
+            Text(
+              '${payment.unitDisplayLabel} · Commercial',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.bodySmall,
@@ -423,7 +434,9 @@ class _VerificationCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            'Flat: ${payment.wing == null ? '' : '${payment.wing}-'}${payment.flatNumber ?? payment.flatId}',
+            payment.isShopPayment
+                ? '${payment.unitDisplayLabel} · Commercial'
+                : 'Flat: ${payment.wing == null ? '' : '${payment.wing}-'}${payment.flatNumber ?? payment.flatId ?? ''}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -543,12 +556,15 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
     _future = _load();
   }
 
+  String? get _scopedFlatId =>
+      widget.membership.role == 'resident' && !widget.membership.hasShops
+          ? widget.membership.flatId
+          : null;
+
   Future<FinancePage<FinanceReceipt>> _load() => widget.repository.listReceipts(
     widget.membership.societyId,
     role: widget.membership.role,
-    flatId: widget.membership.role == 'resident'
-        ? widget.membership.flatId
-        : null,
+    flatId: _scopedFlatId,
   );
 
   Future<void> _refresh() async {
@@ -569,9 +585,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
       final page = await widget.repository.listReceipts(
         widget.membership.societyId,
         role: widget.membership.role,
-        flatId: widget.membership.role == 'resident'
-            ? widget.membership.flatId
-            : null,
+        flatId: _scopedFlatId,
         page: (_additionalReceipts.length + data.items.length) ~/ 100 + 1,
       );
       if (mounted) setState(() => _additionalReceipts.addAll(page.items));
@@ -636,7 +650,9 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
                   leading: CircleAvatar(
                     backgroundColor: AppColors.successSoft,
                     child: Icon(
-                      receipt.chargeType == 'parking'
+                      receipt.isShopReceipt
+                          ? Icons.storefront_outlined
+                          : receipt.chargeType == 'parking'
                           ? Icons.local_parking_outlined
                           : Icons.receipt_long_outlined,
                       color: AppColors.success,
@@ -648,7 +664,9 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
                     overflow: TextOverflow.ellipsis,
                   ),
                   subtitle: Text(
-                    '${_receiptType(receipt.chargeType)} · ${_dateLabel(receipt.paymentDate ?? receipt.issuedAt)}',
+                    receipt.isShopReceipt
+                        ? '${receipt.unitDisplayLabel} · Commercial · ${_receiptType(receipt.chargeType)} · ${_dateLabel(receipt.paymentDate ?? receipt.issuedAt)}'
+                        : '${_receiptType(receipt.chargeType)} · ${_dateLabel(receipt.paymentDate ?? receipt.issuedAt)}',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -770,10 +788,17 @@ class _ReceiptDetailsDialogState extends State<_ReceiptDetailsDialog> {
               value: detailedReceipt.receiptNumber,
             ),
             _ReceiptLine(label: 'Resident', value: widget.user.fullName),
-            _ReceiptLine(
-              label: 'Flat',
-              value: '${data.flat.wing}-${data.flat.flatNumber}',
-            ),
+            if (detailedReceipt.isShopReceipt && data.shop != null) ...[
+              const _ReceiptLine(label: 'Category', value: 'Commercial'),
+              _ReceiptLine(
+                label: 'Shop',
+                value: data.shop!.displayLabel,
+              ),
+            ] else if (data.flat != null)
+              _ReceiptLine(
+                label: 'Flat',
+                value: '${data.flat!.wing}-${data.flat!.flatNumber}',
+              ),
             _ReceiptLine(
               label: 'Billing period',
               value: data.bill.billingPeriod,
@@ -783,10 +808,10 @@ class _ReceiptDetailsDialogState extends State<_ReceiptDetailsDialog> {
               value: _receiptType(detailedReceipt.chargeType),
             ),
             if (detailedReceipt.chargeType == 'parking' &&
-                data.flat.parkingNumber != null)
+                data.flat?.parkingNumber != null)
               _ReceiptLine(
                 label: 'Parking space',
-                value: data.flat.parkingNumber!,
+                value: data.flat!.parkingNumber!,
               ),
             _ReceiptLine(
               label: 'Amount received',
@@ -840,11 +865,20 @@ class _ReceiptDetailsDialogState extends State<_ReceiptDetailsDialog> {
       detailedReceipt.billId,
       role: widget.membership.role,
     );
-    final flat = await widget.repository.getFlat(
-      widget.membership.societyId,
-      detailedReceipt.flatId,
-      role: widget.membership.role,
-    );
+    final FinanceFlat? flat = detailedReceipt.flatId == null
+        ? null
+        : await widget.repository.getFlat(
+            widget.membership.societyId,
+            detailedReceipt.flatId!,
+            role: widget.membership.role,
+          );
+    final FinanceShop? shop = detailedReceipt.shopId == null
+        ? null
+        : await widget.repository.getShop(
+            widget.membership.societyId,
+            detailedReceipt.shopId!,
+            role: widget.membership.role,
+          );
     final payments = await widget.repository.listPayments(
       widget.membership.societyId,
       role: widget.membership.role,
@@ -861,6 +895,7 @@ class _ReceiptDetailsDialogState extends State<_ReceiptDetailsDialog> {
       receipt: detailedReceipt,
       bill: bill,
       flat: flat,
+      shop: shop,
       payment: payment,
     );
   }
@@ -870,13 +905,15 @@ class _ReceiptContext {
   const _ReceiptContext({
     required this.receipt,
     required this.bill,
-    required this.flat,
+    this.flat,
+    this.shop,
     this.payment,
   });
 
   final FinanceReceipt receipt;
   final FinanceBill bill;
-  final FinanceFlat flat;
+  final FinanceFlat? flat;
+  final FinanceShop? shop;
   final FinancePayment? payment;
 }
 

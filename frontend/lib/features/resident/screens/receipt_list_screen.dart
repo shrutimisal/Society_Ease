@@ -47,20 +47,27 @@ class ReceiptListScreen extends StatelessWidget {
                       itemCount: receipts.length,
                       itemBuilder: (context, index) {
                         final receipt = receipts[index];
-                        final billNumber = state.data!.bills
-                            .where((bill) => bill.id == receipt.billId)
-                            .map((bill) => bill.billNumber)
-                            .firstOrNull;
+                        final billNumber =
+                            receipt.billNumber ??
+                            state.data!.bills
+                                .where((bill) => bill.id == receipt.billId)
+                                .map((bill) => bill.billNumber)
+                                .firstOrNull;
+                        final unitSubtitle = receipt.isShopReceipt
+                            ? '${receipt.unitDisplayLabel} · Commercial'
+                            : receipt.unitDisplayLabel;
                         return Card(
                           margin: const EdgeInsets.only(bottom: 12),
                           child: ListTile(
-                            leading: const Icon(
-                              Icons.receipt_long_outlined,
+                            leading: Icon(
+                              receipt.isShopReceipt
+                                  ? Icons.storefront_outlined
+                                  : Icons.receipt_long_outlined,
                               color: AppColors.success,
                             ),
                             title: Text(receipt.receiptNumber),
                             subtitle: Text(
-                              '${receipt.chargeType.replaceAll('_', ' ')} · ${AppFormatters.formatDate(receipt.issuedAt)}\nBill ${billNumber ?? receipt.billId}',
+                              '${receipt.chargeType.replaceAll('_', ' ')} · $unitSubtitle\n${AppFormatters.formatDate(receipt.issuedAt)} · Bill ${billNumber ?? receipt.billId}',
                             ),
                             isThreeLine: true,
                             trailing: Text(

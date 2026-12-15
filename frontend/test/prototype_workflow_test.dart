@@ -5,9 +5,9 @@ import 'package:frontend/core/utils/currency_formatter.dart';
 import 'package:frontend/data/society_provider.dart';
 import 'package:frontend/data/society_repository.dart';
 import 'package:frontend/features/auth/screens/role_selection_screen.dart';
-import 'package:frontend/features/resident/screens/offline_payment_screen.dart';
-import 'package:frontend/features/resident/screens/receipt_details_screen.dart';
-import 'package:frontend/features/resident/screens/resident_shell.dart';
+import 'package:frontend/features/prototype/resident/screens/demo_offline_payment_screen.dart';
+import 'package:frontend/features/prototype/resident/screens/demo_receipt_details_screen.dart';
+import 'package:frontend/features/prototype/resident/screens/demo_resident_shell.dart';
 import 'package:frontend/features/shared/widgets/prototype_banner.dart';
 import 'package:frontend/features/secretary/screens/secretary_shell.dart';
 import 'package:frontend/features/treasurer/screens/treasurer_shell.dart';
@@ -457,7 +457,7 @@ void main() {
       for (final size in sizes) {
         await tester.binding.setSurfaceSize(size);
         final roles = [
-          (shell: const ResidentShell(), tabs: 5),
+          (shell: const DemoResidentShell(), tabs: 5),
           (shell: const TreasurerShell(), tabs: 6),
           (shell: const SecretaryShell(), tabs: 5),
         ];
@@ -497,7 +497,7 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       final roles = [
-        (shell: const ResidentShell(), tabs: 5),
+        (shell: const DemoResidentShell(), tabs: 5),
         (shell: const TreasurerShell(), tabs: 6),
         (shell: const SecretaryShell(), tabs: 5),
       ];
@@ -536,7 +536,7 @@ void main() {
       final repository = SocietyRepository();
       addTearDown(repository.dispose);
       final shells = [
-        const ResidentShell(),
+        const DemoResidentShell(),
         const TreasurerShell(),
         const SecretaryShell(),
       ];
@@ -591,13 +591,13 @@ void main() {
     });
 
     testWidgets(
-      'ResidentShell loads with prototype banner and bottom navigation',
+      'DemoResidentShell loads with prototype banner and bottom navigation',
       (tester) async {
         final repo = SocietyRepository();
         repo.setRole(UserRole.resident);
 
         await tester.pumpWidget(
-          buildTestApp(child: const ResidentShell(), repository: repo),
+          buildTestApp(child: const DemoResidentShell(), repository: repo),
         );
         await tester.pumpAndSettle();
 
@@ -715,7 +715,7 @@ void main() {
 
         await tester.pumpWidget(
           buildTestApp(
-            child: OfflinePaymentScreen(bill: unpaidBill),
+            child: DemoOfflinePaymentScreen(bill: unpaidBill),
             repository: repo,
           ),
         );
@@ -744,7 +744,7 @@ void main() {
     );
 
     testWidgets(
-      'ReceiptDetailsScreen shows formal society receipt and signatory seal',
+      'DemoReceiptDetailsScreen shows formal society receipt and signatory seal',
       (tester) async {
         final repo = SocietyRepository();
         final receipt = repo.receipts.first;
@@ -753,7 +753,7 @@ void main() {
 
         await tester.pumpWidget(
           buildTestApp(
-            child: ReceiptDetailsScreen(receipt: receipt),
+            child: DemoReceiptDetailsScreen(receipt: receipt),
             repository: repo,
           ),
         );

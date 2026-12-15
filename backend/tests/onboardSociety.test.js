@@ -63,8 +63,6 @@ describe('[Unit] Society onboarding CLI', () => {
         'society-id',
         '--csv',
         'society.csv',
-        '--invitations-out',
-        'codes.jsonl',
         '--confirm-database',
         'test',
         '--confirm-committee-role-warnings',
@@ -74,7 +72,6 @@ describe('[Unit] Society onboarding CLI', () => {
         options: {
           societyId: 'society-id',
           csv: 'society.csv',
-          invitationsOut: 'codes.jsonl',
           confirmDatabase: 'test',
           confirmCommitteeRoleWarnings: true,
         },
@@ -205,7 +202,7 @@ describe('[Unit] Society onboarding CLI', () => {
     });
   });
 
-  test('creates a society through the existing admin service and input validator', async () => {
+  test('creates a society with optional registrationNumber and hashed activation code without leaking plaintext', async () => {
     await withCliEnvironment(async ({ actorId }) => {
       const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'society-cli-'));
       try {
@@ -220,6 +217,7 @@ describe('[Unit] Society onboarding CLI', () => {
             city: 'Pune',
             state: 'Maharashtra',
             pincode: '411001',
+            activationCode: 'se-7k9p-x4qm',
           })
         );
         const output = [];
@@ -246,19 +244,23 @@ describe('[Unit] Society onboarding CLI', () => {
         assert.strictEqual(result.exitCode, 0);
         assert.strictEqual(received.actorId, actorId);
         assert.deepStrictEqual(received.input.wings, ['A', 'B']);
+        assert.strictEqual(received.input.registrationNumber, null);
+        assert.strictEqual(received.input.activationCodeEnabled, true);
+        assert.match(received.input.activationCodeHash, /^[a-f0-9]{64}$/);
+        assert.strictEqual(received.input.activationCode, undefined);
         assert.match(output[0], /"created":true/);
+        assert.doesNotMatch(output[0], /7K9P/i);
       } finally {
         await fs.rm(directory, { recursive: true, force: true });
       }
     });
   });
 
-  test('imports through admin services and writes invitation codes to a 0600 file only', async () => {
+  test('imports flats and profiles through admin services without generating individual invitations', async () => {
     await withCliEnvironment(async ({ actorId }) => {
       const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'society-cli-'));
       try {
         const csvPath = path.join(directory, 'residents.csv');
-        const invitationPath = path.join(directory, 'invitations.jsonl');
         await fs.writeFile(csvPath, 'wing,flatNumber,residentName\nA,101,Private Name\n');
         const output = [];
         const profileId = new mongoose.Types.ObjectId().toString();
@@ -284,14 +286,6 @@ describe('[Unit] Society onboarding CLI', () => {
               ],
             };
           },
-          issueResidentInvitation: async (input) => {
-            assert.strictEqual(input.profileId, profileId);
-            return {
-              username: 'A-101-ABC',
-              code: 'SE-ABCD-EFGH',
-              expiresAt: '2027-01-01T00:00:00.000Z',
-            };
-          },
         };
         const result = await runCli(
           [
@@ -300,24 +294,13 @@ describe('[Unit] Society onboarding CLI', () => {
             '507f1f77bcf86cd799439011',
             '--csv',
             csvPath,
-            '--invitations-out',
-            invitationPath,
             '--confirm-database',
             'test',
           ],
           makeDependencies({ service, output: (message) => output.push(message), actorId })
         );
         assert.strictEqual(result.exitCode, 0);
-        const stats = await fs.stat(invitationPath);
-        assert.strictEqual(stats.mode & 0o777, 0o600);
-        const [invitation] = (await fs.readFile(invitationPath, 'utf8'))
-          .trim()
-          .split('\n')
-          .map((line) => JSON.parse(line));
-        assert.strictEqual(invitation.invitationCode, 'SE-ABCD-EFGH');
-        assert.strictEqual(invitation.assignedMembershipRole, 'treasurer');
-        assert.doesNotMatch(output.join('\n'), /SE-ABCD-EFGH/);
-        assert.match(output[0], /"invitationCount":1/);
+        assert.match(output[0], /"importedFlats":1/);
       } finally {
         await fs.rm(directory, { recursive: true, force: true });
       }
@@ -383,6 +366,79 @@ describe('[Unit] Society onboarding CLI', () => {
         /restricted to MONGODB_DB_NAME=test/
       );
       assert.strictEqual(connected, false);
+    });
+  });
+
+  test('supports configuring, rotating, and disabling society activation code through CLI without leaking code or hash', async () => {
+    await withCliEnvironment(async ({ actorId }) => {
+      const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'society-code-cli-'));
+      try {
+        const societyId = new mongoose.Types.ObjectId().toString();
+        const codePath = path.join(directory, 'activation-code.json');
+        await fs.writeFile(
+          codePath,
+          JSON.stringify({ activationCode: 'se-8m2n-w5qr' })
+        );
+
+        const outputs = [];
+        const calls = [];
+        const service = {
+          updateSocietyActivationCode: async (payload) => {
+            calls.push(payload);
+            return {
+              societyId: payload.societyId,
+              code: 'ABC',
+              activationCodeConfigured: true,
+              activationCodeEnabled: payload.input.activationCodeEnabled ?? true,
+            };
+          },
+        };
+
+        const setResult = await runCli(
+          [
+            'set-activation-code',
+            '--society-id',
+            societyId,
+            '--input',
+            codePath,
+            '--confirm-database',
+            'test',
+          ],
+          makeDependencies({
+            service,
+            output: (message) => outputs.push(message),
+            actorId,
+          })
+        );
+        assert.strictEqual(setResult.exitCode, 0);
+        assert.match(calls[0].input.activationCodeHash, /^[a-f0-9]{64}$/);
+        assert.strictEqual(calls[0].input.activationCodeEnabled, true);
+        assert.strictEqual(calls[0].input.activationCode, undefined);
+        assert.match(outputs[0], /"updated":true/);
+        assert.doesNotMatch(outputs[0], /8M2N/i);
+        assert.doesNotMatch(outputs[0], new RegExp(calls[0].input.activationCodeHash));
+
+        const disableResult = await runCli(
+          [
+            'set-activation-code',
+            '--society-id',
+            societyId,
+            '--disable',
+            '--confirm-database',
+            'test',
+          ],
+          makeDependencies({
+            service,
+            output: (message) => outputs.push(message),
+            actorId,
+          })
+        );
+        assert.strictEqual(disableResult.exitCode, 0);
+        assert.deepStrictEqual(calls[1].input, { activationCodeEnabled: false });
+        assert.match(outputs[1], /"activationCodeEnabled":false/);
+      } finally {
+        await fs.rm(directory, { recursive: true, force: true });
+      }
     });
   });
 });

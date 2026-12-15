@@ -31,6 +31,7 @@ class _FinanceBillingPageState extends State<FinanceBillingPage> {
   late Future<_BillsData> _future;
   final List<FinanceBill> _additionalBills = [];
   bool _loadingMore = false;
+  String _unitFilter = 'all';
 
   @override
   void initState() {
@@ -38,19 +39,22 @@ class _FinanceBillingPageState extends State<FinanceBillingPage> {
     _future = _load();
   }
 
+  String? get _scopedFlatId =>
+      widget.membership.role == 'resident' && !widget.membership.hasShops
+          ? widget.membership.flatId
+          : null;
+
   Future<_BillsData> _load() async {
     final bills = await widget.repository.listBills(
       widget.membership.societyId,
       role: widget.membership.role,
-      flatId: widget.membership.role == 'resident'
-          ? widget.membership.flatId
-          : null,
+      flatId: _scopedFlatId,
     );
     final payments = widget.membership.role == 'resident'
         ? await widget.repository.listPayments(
             widget.membership.societyId,
             role: widget.membership.role,
-            flatId: widget.membership.flatId,
+            flatId: _scopedFlatId,
             status: 'pending_verification',
           )
         : const FinancePage<FinancePayment>(items: [], total: 0);
@@ -76,9 +80,7 @@ class _FinanceBillingPageState extends State<FinanceBillingPage> {
       final page = await widget.repository.listBills(
         widget.membership.societyId,
         role: widget.membership.role,
-        flatId: widget.membership.role == 'resident'
-            ? widget.membership.flatId
-            : null,
+        flatId: _scopedFlatId,
         page: (_additionalBills.length + data.bills.length) ~/ 100 + 1,
       );
       if (mounted) setState(() => _additionalBills.addAll(page.items));
@@ -127,6 +129,53 @@ class _FinanceBillingPageState extends State<FinanceBillingPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('${bills.length} bills generated.')),
+      );
+      await _refresh();
+      if (mounted) widget.onChanged();
+    } on ApiException catch (error) {
+      if (mounted) _showError(error.message);
+    } on FormatException catch (error) {
+      if (mounted) _showError(financeFormatError(error));
+    }
+  }
+
+  Future<void> _generateShopBills() async {
+    final cycle = await showDialog<({int month, int year})>(
+      context: context,
+      builder: (context) => const _BillingCycleDialog(),
+    );
+    if (cycle == null || !mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Generate shop bills?'),
+        content: Text(
+          'This creates commercial maintenance bills for every active shop for '
+          '${_monthName(cycle.month)} ${cycle.year} using the configured fixed monthly shop amount.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Generate shop bills'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final bills = await widget.repository.generateShopBills(
+        widget.membership.societyId,
+        role: widget.membership.role,
+        billingMonth: cycle.month,
+        billingYear: cycle.year,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${bills.length} shop bills generated.')),
       );
       await _refresh();
       if (mounted) widget.onChanged();
@@ -253,6 +302,14 @@ class _FinanceBillingPageState extends State<FinanceBillingPage> {
         }
         final data = snapshot.data!;
         final shownBills = [...data.bills, ..._additionalBills];
+        final filteredBills = shownBills
+            .where((bill) {
+              if (_unitFilter == 'shop') return bill.isShopBill;
+              if (_unitFilter == 'flat') return !bill.isShopBill;
+              return true;
+            })
+            .toList(growable: false);
+        final hasShopBills = shownBills.any((bill) => bill.isShopBill);
         final pendingIds = data.pendingPayments
             .map((item) => item.billId)
             .toSet();
@@ -297,28 +354,60 @@ class _FinanceBillingPageState extends State<FinanceBillingPage> {
                 const Divider(),
               ],
               if (widget.canGenerateBills) ...[
-                FilledButton.icon(
-                  onPressed: _generateBills,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Generate monthly bills'),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: _generateBills,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Generate monthly bills'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _generateShopBills,
+                      icon: const Icon(Icons.storefront_outlined),
+                      label: const Text('Generate shop bills'),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 16),
               ],
-              if (data.bills.isEmpty)
+              if (hasShopBills || widget.canGenerateBills) ...[
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final option in const [
+                      ('all', 'All units'),
+                      ('flat', 'Residential flats'),
+                      ('shop', 'Commercial shops'),
+                    ])
+                      ChoiceChip(
+                        label: Text(option.$2),
+                        selected: _unitFilter == option.$1,
+                        onSelected: (_) =>
+                            setState(() => _unitFilter = option.$1),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (filteredBills.isEmpty)
                 FinanceEmptyState(
                   title: 'No bills found',
                   message: widget.canGenerateBills
-                      ? 'Generate a billing cycle after rates and flat areas are configured.'
+                      ? 'Generate a billing cycle after rates and unit details are configured.'
                       : 'Bills issued by your society will appear here.',
                   icon: Icons.receipt_long_outlined,
                 )
               else ...[
                 Text(
-                  '${shownBills.length} of ${data.total} bills',
+                  _unitFilter == 'all'
+                      ? '${filteredBills.length} of ${data.total} bills'
+                      : '${filteredBills.length} matching bills',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 8),
-                for (final bill in shownBills)
+                for (final bill in filteredBills)
                   _BillCard(
                     bill: bill,
                     isResident: widget.membership.role == 'resident',
@@ -426,7 +515,9 @@ class _BillCard extends StatelessWidget {
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 5),
           child: Text(
-            '${bill.flatNumber ?? 'Flat ${bill.flatId}'} · ${bill.billNumber}',
+            bill.isShopBill
+                ? '${bill.unitDisplayLabel} · Commercial · ${bill.billNumber}'
+                : '${bill.flatNumber ?? (bill.flatId != null ? 'Flat ${bill.flatId}' : 'Flat')} · ${bill.billNumber}',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
@@ -449,12 +540,11 @@ class _BillCard extends StatelessWidget {
           for (final entry in bill.charges.entries)
             if (entry.value > 0)
               _ChargeLine(label: _chargeLabel(entry.key), amount: entry.value),
-          if (bill.areaSqFt != null &&
-              bill.appliedRates['maintenancePerSqFt'] != null)
+          if (_snapshotSummary(bill) case final snapshotText?)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
-                'Calculation snapshot: ${bill.areaSqFt!.toStringAsFixed(0)} sq.ft. × ${financeMoney(bill.appliedRates['maintenancePerSqFt']!)}/sq.ft.',
+                snapshotText,
                 style: Theme.of(
                   context,
                 ).textTheme.bodySmall?.copyWith(color: AppColors.textSecondary),
@@ -727,6 +817,19 @@ String _chargeLabel(String key) => switch (key) {
   'other' => 'Other charges',
   _ => key,
 };
+
+String? _snapshotSummary(FinanceBill bill) {
+  final rates = bill.billingCalculationSnapshot?.rates;
+  if (rates == null) return null;
+  return switch (rates.maintenanceMethod) {
+    'fixed_per_flat' when rates.fixedMonthlyAmount != null =>
+      'Calculation snapshot: Fixed ${financeMoney(rates.fixedMonthlyAmount!)}/month',
+    'by_bhk' => 'Calculation snapshot: BHK-based monthly rate',
+    'fixed_per_shop' when rates.fixedMonthlyAmount != null =>
+      'Calculation snapshot: Fixed shop rate ${financeMoney(rates.fixedMonthlyAmount!)}/month',
+    _ => null,
+  };
+}
 
 String _statusLabel(String status) => switch (status) {
   'unpaid' => 'Unpaid',

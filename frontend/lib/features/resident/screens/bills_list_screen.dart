@@ -37,6 +37,9 @@ class _BillsListScreenState extends State<BillsListScreen>
   Widget build(BuildContext context) {
     final state = ResidentFinanceProvider.of(context);
     final allBills = state.data!.bills;
+    final emptyUnitLabel = state.isShopOwnerOnly
+        ? 'Bills generated for your shops will appear here.'
+        : 'Bills generated for your unit will appear here.';
     final pendingBillIds = state.data!.payments
         .where((payment) => payment.status == 'pending_verification')
         .map((payment) => payment.billId)
@@ -53,9 +56,9 @@ class _BillsListScreenState extends State<BillsListScreen>
       appBar: AppBar(
         backgroundColor: AppColors.surface,
         elevation: 0,
-        title: const Text(
-          'Maintenance Bills',
-          style: TextStyle(
+        title: Text(
+          state.isShopOwnerOnly ? 'Shop Maintenance Bills' : 'Maintenance Bills',
+          style: const TextStyle(
             color: AppColors.navy,
             fontSize: 18,
             fontWeight: FontWeight.w700,
@@ -84,16 +87,22 @@ class _BillsListScreenState extends State<BillsListScreen>
               child: TabBarView(
                 controller: _tabController,
                 children: [
-                  _BillList(bills: allBills, pendingBillIds: pendingBillIds),
+                  _BillList(
+                    bills: allBills,
+                    pendingBillIds: pendingBillIds,
+                    emptyMessage: emptyUnitLabel,
+                  ),
                   _BillList(
                     bills: unpaidBills,
                     pendingBillIds: pendingBillIds,
                     emptyTitle: 'No Unpaid Bills',
+                    emptyMessage: emptyUnitLabel,
                   ),
                   _BillList(
                     bills: paidBills,
                     pendingBillIds: pendingBillIds,
                     emptyTitle: 'No Paid Bills',
+                    emptyMessage: emptyUnitLabel,
                   ),
                   _BillList(
                     bills: pendingBills,

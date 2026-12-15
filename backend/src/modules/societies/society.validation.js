@@ -1,8 +1,8 @@
 const mongoose = require('mongoose');
 const AppError = require('../../utils/appError');
-const { EMAIL_REGEX } = require('../auth/auth.validation');
+const { normalizeMembershipRoles } = require('../memberships/membership.roles');
 
-const VALID_ROLES = ['resident', 'treasurer', 'secretary', 'admin'];
+const VALID_ROLES = ['resident', 'shop_owner', 'treasurer', 'secretary', 'admin'];
 const VALID_STATUSES = ['invited', 'active', 'suspended'];
 
 const ensurePlainObject = (body) => {
@@ -11,40 +11,23 @@ const ensurePlainObject = (body) => {
   }
 };
 
-const validateInviteMemberInput = (body) => {
-  ensurePlainObject(body);
-
-  if (body.status !== undefined || body.approvedBy !== undefined) {
-    throw new AppError(
-      'Invited memberships must start with status "invited" and cannot be pre-approved',
-      403
-    );
+const validateShopIds = (shopIds) => {
+  if (!Array.isArray(shopIds)) {
+    throw new AppError('shopIds must be an array of valid shop IDs', 400);
   }
-
-  const { email, role = 'resident', flatId = null } = body;
-
-  if (typeof email !== 'string' || !EMAIL_REGEX.test(email.trim())) {
-    throw new AppError('A valid email address is required', 400);
-  }
-
-  if (typeof role !== 'string' || !VALID_ROLES.includes(role.trim())) {
-    throw new AppError(
-      `Role must be one of: ${VALID_ROLES.join(', ')}`,
-      400
-    );
-  }
-
-  if (flatId !== null && flatId !== undefined) {
-    if (!mongoose.Types.ObjectId.isValid(flatId)) {
-      throw new AppError('Invalid flatId format', 400);
+  const seen = new Set();
+  const normalized = [];
+  for (const shopId of shopIds) {
+    if (!mongoose.Types.ObjectId.isValid(shopId)) {
+      throw new AppError('Invalid shopId format in shopIds', 400);
+    }
+    const idStr = String(shopId);
+    if (!seen.has(idStr)) {
+      seen.add(idStr);
+      normalized.push(idStr);
     }
   }
-
-  return {
-    email: email.trim().toLowerCase(),
-    role: role.trim(),
-    flatId: flatId ? String(flatId) : null,
-  };
+  return normalized;
 };
 
 const validateUpdateMemberInput = (body) => {
@@ -55,7 +38,6 @@ const validateUpdateMemberInput = (body) => {
     'userId',
     'society',
     'societyId',
-    'invitedBy',
     'approvedBy',
     'activatedAt',
   ]) {
@@ -67,15 +49,16 @@ const validateUpdateMemberInput = (body) => {
     }
   }
 
-  const { status, role, roles, flatId } = body;
+  const { status, role, roles, flatId, shopIds } = body;
   if (
     status === undefined &&
     role === undefined &&
     roles === undefined &&
-    flatId === undefined
+    flatId === undefined &&
+    shopIds === undefined
   ) {
     throw new AppError(
-      'At least one of status, role, or flatId must be provided',
+      'At least one of status, role, roles, flatId, or shopIds must be provided',
       400
     );
   }
@@ -128,6 +111,50 @@ const validateUpdateMemberInput = (body) => {
     result.flatId = flatId ? String(flatId) : null;
   }
 
+  if (shopIds !== undefined) {
+    result.shopIds = validateShopIds(shopIds);
+  }
+
+  const candidateRoles =
+    result.role !== undefined || result.roles !== undefined
+      ? normalizeMembershipRoles(
+          result.role || result.roles[0],
+          result.roles || [result.role]
+        )
+      : [];
+  const hasExplicitShopOnly =
+    candidateRoles.includes('shop_owner') &&
+    !candidateRoles.includes('resident');
+
+  if (result.flatId && hasExplicitShopOnly) {
+    throw new AppError(
+      'Shop-only memberships without the resident role cannot retain a flat association',
+      400
+    );
+  }
+  if (
+    result.shopIds !== undefined &&
+    result.shopIds.length === 0 &&
+    candidateRoles.includes('shop_owner')
+  ) {
+    throw new AppError(
+      'Memberships with the shop_owner role must be assigned at least one shop',
+      400
+    );
+  }
+  if (
+    result.flatId === null &&
+    ((result.shopIds && result.shopIds.length > 0 && candidateRoles.includes('resident')) ||
+      result.role === 'resident' ||
+      (candidateRoles.includes('resident') &&
+        !candidateRoles.some((r) => ['treasurer', 'secretary', 'admin'].includes(r))))
+  ) {
+    throw new AppError(
+      'Resident membership requires a valid residential flat',
+      400
+    );
+  }
+
   return result;
 };
 
@@ -166,7 +193,6 @@ const validateMemberListQuery = (query) => {
 module.exports = {
   VALID_ROLES,
   VALID_STATUSES,
-  validateInviteMemberInput,
   validateUpdateMemberInput,
   validateMemberListQuery,
 };

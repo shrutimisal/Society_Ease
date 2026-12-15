@@ -1,7 +1,9 @@
+const crypto = require('crypto');
 const mongoose = require('mongoose');
 const AppError = require('../../utils/appError');
 const Society = require('../societies/society.model');
 const Flat = require('../flats/flat.model');
+const Shop = require('../shops/shop.model');
 const Membership = require('../memberships/membership.model');
 const Bill = require('../bills/bill.model');
 const Payment = require('../payments/payment.model');
@@ -12,15 +14,30 @@ const RazorpayGateway = require('../payments/razorpay.service');
 const { getRazorpayConfig } = require('../../config/razorpay');
 const {
   toFlatDTO,
+  toShopDTO,
   toBillDTO,
   toPaymentDTO,
   toReceiptDTO,
   toMaintenanceConfigDTO,
+  toShopMaintenanceConfigDTO,
 } = require('./finance.dto');
 
 const RESIDENT_ROLE = 'resident';
+const SHOP_OWNER_ROLE = 'shop_owner';
+const DEFAULT_WEBHOOK_PROCESSING_TIMEOUT_MS = 5 * 60 * 1000;
+const parseWebhookStaleTimeoutMs = (value) => {
+  if (value === undefined || value === null || value === '') {
+    return DEFAULT_WEBHOOK_PROCESSING_TIMEOUT_MS;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0
+    ? parsed
+    : DEFAULT_WEBHOOK_PROCESSING_TIMEOUT_MS;
+};
+const withSession = (query, session) =>
+  session && typeof query?.session === 'function' ? query.session(session) : query;
 const roundCurrency = (amount) => Math.round((amount + Number.EPSILON) * 100) / 100;
-const idString = (value) => String(value?._id || value);
+const idString = (value) => (value ? String(value?._id || value) : null);
 const toPaise = (amount) => {
   const paise = Math.round((Number(amount) + Number.EPSILON) * 100);
   if (!Number.isSafeInteger(paise) || paise <= 0) {
@@ -29,11 +46,38 @@ const toPaise = (amount) => {
   return paise;
 };
 
-const assertResidentPaymentRole = (membership) => {
-  if (membership.role !== RESIDENT_ROLE) {
-    throw new AppError('Select the Resident role to make an online payment', 403);
+const isSelfServiceUnitRole = (membership) =>
+  membership.role === RESIDENT_ROLE || membership.role === SHOP_OWNER_ROLE;
+
+const getOwnShopIds = (membership) => [
+  ...new Set((membership.shopIds || []).map(idString).filter(Boolean)),
+];
+
+const assertShopOwnerShops = (membership) => {
+  const shopIds = getOwnShopIds(membership);
+  if (shopIds.length === 0) {
+    throw new AppError('An active shop membership is required', 403);
   }
-  return assertResidentFlat(membership);
+  return shopIds;
+};
+
+const assertResidentPaymentRole = (membership) => {
+  if (membership.role === RESIDENT_ROLE) {
+    return {
+      flatId: assertResidentFlat(membership),
+      shopIds: getOwnShopIds(membership),
+    };
+  }
+  if (membership.role === SHOP_OWNER_ROLE) {
+    return {
+      flatId: null,
+      shopIds: assertShopOwnerShops(membership),
+    };
+  }
+  throw new AppError(
+    'Select the Resident or Shop Owner role to make an online payment',
+    403
+  );
 };
 
 const gatewayUnavailable = () => {
@@ -50,6 +94,85 @@ const assertResidentFlat = (membership) => {
   return idString(membership.flatId);
 };
 
+const hasUnitAccess = (doc, membership) => {
+  if (!isSelfServiceUnitRole(membership)) return true;
+  if (membership.role === RESIDENT_ROLE) {
+    const ownFlat = assertResidentFlat(membership);
+    if (doc.shop) {
+      return getOwnShopIds(membership).includes(idString(doc.shop));
+    }
+    return Boolean(doc.flat) && idString(doc.flat) === ownFlat;
+  }
+  const ownShops = assertShopOwnerShops(membership);
+  return Boolean(doc.shop) && ownShops.includes(idString(doc.shop));
+};
+
+const buildUnitScopedQuery = ({ societyId, membership, filters = {} }) => {
+  const query = { society: societyId };
+  let unitOr = null;
+
+  if (membership.role === RESIDENT_ROLE) {
+    const ownFlat = assertResidentFlat(membership);
+    const ownShops = getOwnShopIds(membership);
+
+    if (filters.shopId) {
+      if (filters.unitType === 'flat' || !ownShops.includes(filters.shopId)) {
+        query.shop = null;
+      } else {
+        query.shop = filters.shopId;
+      }
+    } else if (filters.flatId) {
+      if (filters.unitType === 'shop' || filters.flatId !== ownFlat) {
+        query.flat = null;
+      } else {
+        query.flat = ownFlat;
+      }
+    } else if (filters.unitType === 'shop') {
+      query.unitType = 'shop';
+      query.shop =
+        ownShops.length === 0
+          ? null
+          : ownShops.length === 1
+            ? ownShops[0]
+            : { $in: ownShops };
+    } else if (filters.unitType === 'flat' || ownShops.length === 0) {
+      query.flat = ownFlat;
+    } else {
+      unitOr = [{ flat: ownFlat }, { shop: { $in: ownShops } }];
+    }
+  } else if (membership.role === SHOP_OWNER_ROLE) {
+    const ownShops = assertShopOwnerShops(membership);
+    if (filters.flatId || filters.unitType === 'flat') {
+      query.shop = null;
+    } else if (filters.shopId) {
+      query.shop = ownShops.includes(filters.shopId) ? filters.shopId : null;
+    } else {
+      query.shop = ownShops.length === 1 ? ownShops[0] : { $in: ownShops };
+    }
+  } else if (filters.flatId) {
+    if (filters.unitType === 'shop') {
+      query.flat = null;
+    } else {
+      query.flat = filters.flatId;
+    }
+  } else if (filters.shopId) {
+    if (filters.unitType === 'flat') {
+      query.shop = null;
+    } else {
+      query.shop = filters.shopId;
+    }
+  } else if (filters.unitType === 'shop') {
+    query.unitType = 'shop';
+  } else if (filters.unitType === 'flat') {
+    unitOr = [
+      { unitType: 'flat' },
+      { unitType: { $exists: false }, flat: { $type: 'objectId' } },
+    ];
+  }
+
+  return { query, unitOr };
+};
+
 const audit = ({ societyId, actorId, action, entityType, entityId, metadata }) =>
   AuditLog.create({
     society: societyId,
@@ -61,6 +184,10 @@ const audit = ({ societyId, actorId, action, entityType, entityId, metadata }) =
   });
 
 const listFlats = async ({ societyId, membership }) => {
+  if (membership.role === SHOP_OWNER_ROLE) {
+    assertShopOwnerShops(membership);
+    return [];
+  }
   const filter = { society: societyId };
   if (membership.role === RESIDENT_ROLE) {
     filter._id = assertResidentFlat(membership);
@@ -70,6 +197,10 @@ const listFlats = async ({ societyId, membership }) => {
 };
 
 const getFlat = async ({ societyId, flatId, membership }) => {
+  if (membership.role === SHOP_OWNER_ROLE) {
+    assertShopOwnerShops(membership);
+    throw new AppError('Flat not found in this society', 404);
+  }
   if (
     membership.role === RESIDENT_ROLE &&
     String(flatId) !== assertResidentFlat(membership)
@@ -81,33 +212,102 @@ const getFlat = async ({ societyId, flatId, membership }) => {
   return toFlatDTO(flat);
 };
 
-const updateFlatChargeOverrides = async ({
-  societyId,
-  flatId,
-  actorId,
-  updates,
-}) => {
-  const flat = await Flat.findOne({ _id: flatId, society: societyId });
-  if (!flat) throw new AppError('Flat not found in this society', 404);
-  const previous = {};
-  for (const [field, value] of Object.entries(updates)) {
-    previous[field] = flat[field] ?? null;
-    flat[field] = value;
+const listShops = async ({ societyId, membership, filters = {} }) => {
+  const filter = { society: societyId };
+  if (filters.isActive !== undefined) {
+    filter.isActive = filters.isActive;
   }
-  await flat.save();
+  if (membership.role === RESIDENT_ROLE) {
+    assertResidentFlat(membership);
+    const ownShops = getOwnShopIds(membership);
+    if (ownShops.length === 0) return [];
+    filter._id = { $in: ownShops };
+  } else if (membership.role === SHOP_OWNER_ROLE) {
+    filter._id = { $in: assertShopOwnerShops(membership) };
+  }
+  const shops = await Shop.find(filter).sort({ shopNumber: 1 });
+  return shops.map(toShopDTO);
+};
+
+const getShop = async ({ societyId, shopId, membership }) => {
+  if (membership.role === RESIDENT_ROLE) {
+    assertResidentFlat(membership);
+    if (!getOwnShopIds(membership).includes(String(shopId))) {
+      throw new AppError('Shop not found in this society', 404);
+    }
+  } else if (membership.role === SHOP_OWNER_ROLE) {
+    if (!assertShopOwnerShops(membership).includes(String(shopId))) {
+      throw new AppError('Shop not found in this society', 404);
+    }
+  }
+  const shop = await Shop.findOne({ _id: shopId, society: societyId });
+  if (!shop) throw new AppError('Shop not found in this society', 404);
+  return toShopDTO(shop);
+};
+
+const createShop = async ({ societyId, actorId, payload }) => {
+  let shop;
+  try {
+    shop = await Shop.create({
+      society: societyId,
+      ...payload,
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      throw new AppError(
+        'A shop with this shopNumber already exists in this society',
+        409
+      );
+    }
+    throw error;
+  }
   await audit({
     societyId,
     actorId,
-    action: 'FLAT_UPDATED',
-    entityType: 'Flat',
-    entityId: flat._id,
+    action: 'SHOP_CREATED',
+    entityType: 'Shop',
+    entityId: shop._id,
+    metadata: {
+      shopNumber: shop.shopNumber,
+      shopName: shop.shopName ?? null,
+      isActive: shop.isActive !== false,
+    },
+  });
+  return toShopDTO(shop);
+};
+
+const updateShop = async ({ societyId, shopId, actorId, updates }) => {
+  const shop = await Shop.findOne({ _id: shopId, society: societyId });
+  if (!shop) throw new AppError('Shop not found in this society', 404);
+  const previous = {};
+  for (const [field, value] of Object.entries(updates)) {
+    previous[field] = shop[field] ?? null;
+    shop[field] = value;
+  }
+  try {
+    await shop.save();
+  } catch (error) {
+    if (error.code === 11000) {
+      throw new AppError(
+        'A shop with this shopNumber already exists in this society',
+        409
+      );
+    }
+    throw error;
+  }
+  await audit({
+    societyId,
+    actorId,
+    action: 'SHOP_UPDATED',
+    entityType: 'Shop',
+    entityId: shop._id,
     metadata: {
       updatedFields: Object.keys(updates),
       previous,
       updated: updates,
     },
   });
-  return toFlatDTO(flat);
+  return toShopDTO(shop);
 };
 
 const getMaintenanceConfig = async (societyId) => {
@@ -140,24 +340,39 @@ const updateMaintenanceConfig = async ({ societyId, actorId, updates }) => {
   return toMaintenanceConfigDTO(society);
 };
 
+const getShopMaintenanceConfig = async (societyId) => {
+  const society = await Society.findById(societyId);
+  if (!society) throw new AppError('Society not found', 404);
+  return toShopMaintenanceConfigDTO(society);
+};
+
+const updateShopMaintenanceConfig = async ({ societyId, actorId, updates }) => {
+  const society = await Society.findById(societyId);
+  if (!society) throw new AppError('Society not found', 404);
+  const previous = {};
+  for (const [field, value] of Object.entries(updates)) {
+    previous[field] = society.shopMaintenanceConfig?.[field] ?? null;
+    society.set(`shopMaintenanceConfig.${field}`, value);
+  }
+  await society.save();
+  await audit({
+    societyId,
+    actorId,
+    action: 'SHOP_FINANCIAL_CONFIG_UPDATED',
+    entityType: 'Society',
+    entityId: society._id,
+    metadata: {
+      updatedFields: Object.keys(updates),
+      previous,
+      updated: updates,
+    },
+  });
+  return toShopMaintenanceConfigDTO(society);
+};
+
 const calculateBillCharges = (flat, config) => {
   const area = Number(flat.areaSqFt);
-  const legacy = !config.maintenanceMethod;
-  if (legacy && (!Number.isFinite(area) || area <= 0)) {
-    throw new AppError(
-      `Flat ${flat.wing}-${flat.flatNumber} must have a positive areaSqFt before billing`,
-      409
-    );
-  }
-  if (legacy && config.maintenancePerSqFt <= 0) {
-    throw new AppError(
-      'Configure a positive maintenancePerSqFt rate before generating bills',
-      409
-    );
-  }
-
   let maintenance;
-  let rate = null;
   if (config.maintenanceMethod === 'fixed_per_flat') {
     maintenance = config.fixedMonthlyAmount;
   } else if (config.maintenanceMethod === 'by_bhk') {
@@ -166,8 +381,10 @@ const calculateBillCharges = (flat, config) => {
     );
     maintenance = bhkRate?.amount;
   } else {
-    rate = flat.maintenanceRateOverride ?? config.maintenancePerSqFt;
-    maintenance = rate * area;
+    throw new AppError(
+      'Configure fixed_per_flat or by_bhk maintenance method before generating bills',
+      409
+    );
   }
   if (!Number.isFinite(maintenance) || maintenance <= 0) {
     throw new AppError(
@@ -176,19 +393,17 @@ const calculateBillCharges = (flat, config) => {
     );
   }
   const hasParking = Boolean(flat.parkingNumber);
-  const parking = hasParking
-    ? flat.parkingChargeOverride ?? config.parkingPerSlot
-    : 0;
+  const parking = hasParking ? config.parkingPerSlot || 0 : 0;
   const chargeBreakdown = {
     maintenance: roundCurrency(maintenance),
-    water: roundCurrency((config.waterPerSqFt || 0) * (area || 0)),
-    sinkingFund: roundCurrency((config.sinkingFundPerSqFt || 0) * (area || 0)),
-    repairFund: roundCurrency((config.repairFundPerSqFt || 0) * (area || 0)),
+    water: 0,
+    sinkingFund: 0,
+    repairFund: 0,
     parking: roundCurrency(parking),
-    other: roundCurrency(config.otherPerFlat),
+    other: 0,
   };
   const totalAmount = roundCurrency(
-    Object.values(chargeBreakdown).reduce((sum, amount) => sum + amount, 0)
+    chargeBreakdown.maintenance + chargeBreakdown.parking
   );
   if (totalAmount <= 0) {
     throw new AppError(
@@ -202,22 +417,18 @@ const calculateBillCharges = (flat, config) => {
     billingCalculationSnapshot: {
       areaSqFt: Number.isFinite(area) ? area : null,
       rates: {
-        maintenanceMethod: config.maintenanceMethod || 'legacy_per_sq_ft',
-        maintenancePerSqFt: rate,
-        fixedMonthlyAmount: config.fixedMonthlyAmount ?? null,
-        bhkRates: config.bhkRates ?? [],
-        waterPerSqFt: config.waterPerSqFt,
-        sinkingFundPerSqFt: config.sinkingFundPerSqFt,
-        repairFundPerSqFt: config.repairFundPerSqFt,
+        maintenanceMethod: config.maintenanceMethod,
+        fixedMonthlyAmount:
+          config.maintenanceMethod === 'fixed_per_flat'
+            ? config.fixedMonthlyAmount
+            : null,
+        bhkRates:
+          config.maintenanceMethod === 'by_bhk' ? config.bhkRates ?? [] : [],
         parkingPerSlot: parking,
-        otherPerFlat: config.otherPerFlat,
+        dueDay: config.dueDay ?? 10,
+        interestRate: config.interestRate ?? null,
+        gracePeriodDays: config.gracePeriodDays ?? null,
       },
-      flatMaintenanceOverrideApplied:
-        flat.maintenanceRateOverride !== null &&
-        flat.maintenanceRateOverride !== undefined,
-      flatParkingOverrideApplied:
-        flat.parkingChargeOverride !== null &&
-        flat.parkingChargeOverride !== undefined,
     },
   };
 };
@@ -232,6 +443,10 @@ const generateBills = async ({
     society: societyId,
     billingMonth,
     billingYear,
+    $or: [
+      { unitType: 'flat' },
+      { unitType: { $exists: false }, flat: { $type: 'objectId' } },
+    ],
   });
   if (cycleExists) {
     throw new AppError('Bills already exist for this billing cycle', 409);
@@ -265,6 +480,7 @@ const generateBills = async ({
     const flatLabel = `${flat.wing}${flat.flatNumber}`.replace(/[^a-zA-Z0-9-]/g, '');
     return {
       society: societyId,
+      unitType: 'flat',
       flat: flat._id,
       billingMonth,
       billingYear,
@@ -301,12 +517,153 @@ const generateBills = async ({
       metadata: {
         billingMonth,
         billingYear,
+        unitType: 'flat',
         flatId: String(bill.flat),
         totalAmount: bill.totalAmount,
       },
     }))
   );
   return bills.map((bill) => toBillDTO(bill));
+};
+
+const generateShopBills = async ({
+  societyId,
+  actorId,
+  billingMonth,
+  billingYear,
+}) => {
+  const session = await mongoose.startSession();
+  let bills;
+  let shopById;
+  try {
+    await session.withTransaction(async () => {
+      const cycleExists = await withSession(
+        Bill.exists({
+          society: societyId,
+          billingMonth,
+          billingYear,
+          unitType: 'shop',
+        }),
+        session
+      );
+      if (cycleExists) {
+        throw new AppError('Shop bills already exist for this billing cycle', 409);
+      }
+
+      const [society, shops] = await Promise.all([
+        withSession(Society.findById(societyId), session),
+        withSession(
+          Shop.find({ society: societyId, isActive: true }).sort({ shopNumber: 1 }),
+          session
+        ),
+      ]);
+      if (!society) throw new AppError('Society not found', 404);
+      if (shops.length === 0) {
+        throw new AppError('No active shops are available for billing', 409);
+      }
+
+      const config = toShopMaintenanceConfigDTO(society);
+      const fixedMonthlyAmount = Number(config.fixedMonthlyAmount);
+      if (!Number.isFinite(fixedMonthlyAmount) || fixedMonthlyAmount <= 0) {
+        throw new AppError(
+          'Configure a positive fixedMonthlyAmount before generating shop bills',
+          409
+        );
+      }
+
+      const amount = roundCurrency(fixedMonthlyAmount);
+      const dueDate = new Date(
+        billingYear,
+        billingMonth - 1,
+        config.dueDay,
+        23,
+        59,
+        59,
+        999
+      );
+      const now = new Date();
+      const usedLabels = new Set();
+      shopById = new Map(shops.map((shop) => [String(shop._id), shop]));
+
+      const billsToCreate = shops.map((shop, index) => {
+        const rawLabel =
+          String(shop.shopNumber || '').replace(/[^a-zA-Z0-9-]/g, '') ||
+          String(shop._id).slice(-6);
+        const label = usedLabels.has(rawLabel) ? `${rawLabel}-${index + 1}` : rawLabel;
+        usedLabels.add(label);
+
+        return {
+          society: societyId,
+          unitType: 'shop',
+          shop: shop._id,
+          billingMonth,
+          billingYear,
+          billNumber: `SBILL-${billingYear}${String(billingMonth).padStart(2, '0')}-${label}`,
+          chargeBreakdown: {
+            maintenance: amount,
+            water: 0,
+            sinkingFund: 0,
+            repairFund: 0,
+            parking: 0,
+            other: 0,
+          },
+          totalAmount: amount,
+          dueDate,
+          billingCalculationSnapshot: {
+            areaSqFt: null,
+            rates: {
+              maintenanceMethod: 'fixed_per_shop',
+              fixedMonthlyAmount: amount,
+              bhkRates: [],
+              parkingPerSlot: 0,
+              dueDay: config.dueDay,
+              interestRate: config.interestRate,
+              gracePeriodDays: config.gracePeriodDays,
+              interestEnabled: false,
+            },
+            configVersion: 1,
+            calculatedAt: now.toISOString(),
+          },
+          status: dueDate < now ? 'overdue' : 'unpaid',
+        };
+      });
+
+      const createdBills = await Bill.create(billsToCreate, {
+        session,
+        ordered: true,
+      });
+      bills = Array.isArray(createdBills) ? createdBills : [createdBills];
+
+      await AuditLog.insertMany(
+        bills.map((bill) => ({
+          society: societyId,
+          actor: actorId,
+          action: 'SHOP_BILL_GENERATED',
+          entityType: 'Bill',
+          entityId: bill._id,
+          metadata: {
+            billingMonth,
+            billingYear,
+            unitType: 'shop',
+            shopId: String(bill.shop),
+            totalAmount: bill.totalAmount,
+          },
+        })),
+        { session, ordered: true }
+      );
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      throw new AppError('Shop bills already exist for this billing cycle', 409);
+    }
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+
+  return bills.map((bill) =>
+    toBillDTO(bill, null, shopById.get(String(bill.shop)) || null)
+  );
 };
 
 const buildPagination = (page, limit, total) => ({
@@ -317,15 +674,14 @@ const buildPagination = (page, limit, total) => ({
 });
 
 const listBills = async ({ societyId, membership, filters }) => {
-  const query = { society: societyId };
-  if (membership.role === RESIDENT_ROLE) {
-    const ownFlat = assertResidentFlat(membership);
-    query.flat = filters.flatId && filters.flatId !== ownFlat ? null : ownFlat;
-  } else if (filters.flatId) {
-    query.flat = filters.flatId;
-  }
+  const { query, unitOr } = buildUnitScopedQuery({
+    societyId,
+    membership,
+    filters,
+  });
+  let statusOr = null;
   if (filters.status === 'overdue') {
-    query.$or = [
+    statusOr = [
       { status: 'overdue' },
       { status: 'unpaid', dueDate: { $lt: new Date() } },
     ];
@@ -336,47 +692,54 @@ const listBills = async ({ societyId, membership, filters }) => {
     query.status = filters.status;
   }
 
+  if (unitOr && statusOr) {
+    query.$and = [{ $or: unitOr }, { $or: statusOr }];
+  } else if (unitOr) {
+    query.$or = unitOr;
+  } else if (statusOr) {
+    query.$or = statusOr;
+  }
+
   const [bills, total] = await Promise.all([
     Bill.find(query)
       .populate('flat')
+      .populate('shop')
       .sort({ billingYear: -1, billingMonth: -1, createdAt: -1 })
       .skip((filters.page - 1) * filters.limit)
       .limit(filters.limit),
     Bill.countDocuments(query),
   ]);
   return {
-    bills: bills.map((bill) => toBillDTO(bill, bill.flat)),
+    bills: bills.map((bill) => toBillDTO(bill, bill.flat, bill.shop)),
     pagination: buildPagination(filters.page, filters.limit, total),
   };
 };
 
 const getBill = async ({ societyId, billId, membership }) => {
-  const bill = await Bill.findOne({ _id: billId, society: societyId }).populate('flat');
-  if (!bill) throw new AppError('Bill not found in this society', 404);
-  if (
-    membership.role === RESIDENT_ROLE &&
-    String(bill.flat?._id || bill.flat) !== assertResidentFlat(membership)
-  ) {
+  const bill = await Bill.findOne({ _id: billId, society: societyId })
+    .populate('flat')
+    .populate('shop');
+  if (!bill || !hasUnitAccess(bill, membership)) {
     throw new AppError('Bill not found in this society', 404);
   }
-  return toBillDTO(bill, bill.flat);
+  return toBillDTO(bill, bill.flat, bill.shop);
 };
 
 const listPayments = async ({ societyId, membership, filters }) => {
-  const query = { society: societyId };
-  if (membership.role === RESIDENT_ROLE) {
-    const ownFlat = assertResidentFlat(membership);
-    query.flat = filters.flatId && filters.flatId !== ownFlat ? null : ownFlat;
-  } else if (filters.flatId) {
-    query.flat = filters.flatId;
-  }
+  const { query, unitOr } = buildUnitScopedQuery({
+    societyId,
+    membership,
+    filters,
+  });
+  if (unitOr) query.$or = unitOr;
   if (filters.billId) query.bill = filters.billId;
   if (filters.status) query.status = filters.status;
 
   const [payments, total] = await Promise.all([
     Payment.find(query)
       .populate('flat', 'wing flatNumber')
-      .populate('bill', 'billNumber billingMonth billingYear')
+      .populate('shop', 'shopNumber shopName')
+      .populate('bill', 'billNumber billingMonth billingYear unitType')
       .sort({ createdAt: -1 })
       .skip((filters.page - 1) * filters.limit)
       .limit(filters.limit),
@@ -412,9 +775,13 @@ const issuePaymentReceipts = async ({
       amountReceived: parkingAmount,
     });
   }
+  const unitFields =
+    bill.unitType === 'shop' || bill.shop
+      ? { unitType: 'shop', shop: bill.shop }
+      : { unitType: 'flat', flat: bill.flat };
   const receiptDocs = receiptTypes.map(({ chargeType, amountReceived }) => ({
     society: societyId,
-    flat: bill.flat,
+    ...unitFields,
     bill: bill._id,
     payment: payment._id,
     chargeType,
@@ -457,7 +824,7 @@ const completePaymentInTransaction = async ({
   const bill = await Bill.findOne({
     _id: payment.bill,
     society: societyId,
-    flat: payment.flat,
+    ...(payment.shop ? { shop: payment.shop } : { flat: payment.flat }),
   }).session(session);
   if (!bill) throw new AppError('Bill linked to payment was not found', 409);
   if (bill.status === 'paid') {
@@ -508,6 +875,8 @@ const completePaymentInTransaction = async ({
       entityId: payment._id,
       metadata: {
         billId: String(bill._id),
+        unitType: bill.unitType || (bill.shop ? 'shop' : 'flat'),
+        ...(bill.shop ? { shopId: String(bill.shop) } : {}),
         amount: payment.amount,
         source,
       },
@@ -518,7 +887,11 @@ const completePaymentInTransaction = async ({
       action: 'BILL_MARKED_PAID',
       entityType: 'Bill',
       entityId: bill._id,
-      metadata: { paymentId: String(payment._id), source },
+      metadata: {
+        paymentId: String(payment._id),
+        unitType: bill.unitType || (bill.shop ? 'shop' : 'flat'),
+        source,
+      },
     },
     ...receipts.map((receipt) => ({
       society: societyId,
@@ -529,6 +902,7 @@ const completePaymentInTransaction = async ({
       metadata: {
         billId: String(bill._id),
         paymentId: String(payment._id),
+        unitType: receipt.unitType || (receipt.shop ? 'shop' : 'flat'),
         chargeType: receipt.chargeType,
         amountReceived: receipt.amountReceived,
         source,
@@ -551,11 +925,7 @@ const submitOfflinePayment = async ({
   transactionReference,
 }) => {
   const bill = await Bill.findOne({ _id: billId, society: societyId });
-  if (!bill) throw new AppError('Bill not found in this society', 404);
-  if (
-    membership.role === RESIDENT_ROLE &&
-    String(bill.flat) !== assertResidentFlat(membership)
-  ) {
+  if (!bill || !hasUnitAccess(bill, membership)) {
     throw new AppError('Bill not found in this society', 404);
   }
   if (bill.status === 'paid') {
@@ -590,11 +960,16 @@ const submitOfflinePayment = async ({
     throw new AppError('An online payment is already in progress for this bill', 409);
   }
 
+  const unitFields =
+    bill.unitType === 'shop' || bill.shop
+      ? { unitType: 'shop', shop: bill.shop }
+      : { unitType: 'flat', flat: bill.flat };
+
   let payment;
   try {
     payment = await Payment.create({
       society: societyId,
-      flat: bill.flat,
+      ...unitFields,
       bill: bill._id,
       payer: userId,
       paymentMethod: 'offline',
@@ -622,7 +997,13 @@ const submitOfflinePayment = async ({
     action: 'PAYMENT_OFFLINE_SUBMITTED',
     entityType: 'Payment',
     entityId: payment._id,
-    metadata: { billId: String(bill._id), amount: payment.amount, offlineMode },
+    metadata: {
+      billId: String(bill._id),
+      unitType: unitFields.unitType,
+      ...(unitFields.shop ? { shopId: String(unitFields.shop) } : {}),
+      amount: payment.amount,
+      offlineMode,
+    },
   });
   return toPaymentDTO(payment);
 };
@@ -780,12 +1161,31 @@ const reconcileOnlineAttempt = async ({ payment, actorId = null }) => {
 };
 
 const createRazorpayOrder = async ({ societyId, billId, userId, membership }) => {
-  const flatId = assertResidentPaymentRole(membership);
-  const bill = await Bill.findOne({ _id: billId, society: societyId, flat: flatId });
-  if (!bill) throw new AppError('Bill not found in this society', 404);
+  const { flatId, shopIds } = assertResidentPaymentRole(membership);
+  const billFilter = { _id: billId, society: societyId };
+  if (membership.role === RESIDENT_ROLE && shopIds.length === 0) {
+    billFilter.flat = flatId;
+  } else if (membership.role === RESIDENT_ROLE) {
+    billFilter.$or = [{ flat: flatId }, { shop: { $in: shopIds } }];
+  } else {
+    billFilter.shop = shopIds.length === 1 ? shopIds[0] : { $in: shopIds };
+  }
+  const bill = await Bill.findOne(billFilter);
+  if (!bill || !hasUnitAccess(bill, membership)) {
+    throw new AppError('Bill not found in this society', 404);
+  }
   if (bill.status === 'paid') {
     throw new AppError('This bill has already been paid', 409);
   }
+
+  const unitFilter =
+    bill.unitType === 'shop' || bill.shop
+      ? { shop: bill.shop }
+      : { flat: bill.flat };
+  const unitFields =
+    bill.unitType === 'shop' || bill.shop
+      ? { unitType: 'shop', shop: bill.shop }
+      : { unitType: 'flat', flat: bill.flat };
 
   const amount = Number(bill.totalAmount);
   const amountPaise = toPaise(amount);
@@ -806,7 +1206,7 @@ const createRazorpayOrder = async ({ societyId, billId, userId, membership }) =>
   }
   let payment = await Payment.findOne({
     society: societyId,
-    flat: flatId,
+    ...unitFilter,
     bill: bill._id,
     payer: userId,
     paymentMethod: 'online',
@@ -831,7 +1231,7 @@ const createRazorpayOrder = async ({ societyId, billId, userId, membership }) =>
   try {
     payment = await Payment.create({
       society: societyId,
-      flat: flatId,
+      ...unitFields,
       bill: bill._id,
       payer: userId,
       paymentMethod: 'online',
@@ -845,7 +1245,7 @@ const createRazorpayOrder = async ({ societyId, billId, userId, membership }) =>
     if (error.code === 11000) {
       payment = await Payment.findOne({
         society: societyId,
-        flat: flatId,
+        ...unitFilter,
         bill: bill._id,
         paymentMethod: 'online',
         status: 'initiated',
@@ -870,6 +1270,7 @@ const createRazorpayOrder = async ({ societyId, billId, userId, membership }) =>
         society_id: String(societyId),
         bill_id: String(bill._id),
         payment_id: String(payment._id),
+        unit_type: unitFields.unitType,
       },
     });
   } catch (error) {
@@ -949,15 +1350,24 @@ const verifyRazorpayPayment = async ({
   paymentId,
   signature,
 }) => {
-  const flatId = assertResidentPaymentRole(membership);
-  const payment = await Payment.findOne({
+  const { flatId, shopIds } = assertResidentPaymentRole(membership);
+  const paymentFilter = {
     society: societyId,
-    flat: flatId,
     payer: userId,
     paymentMethod: 'online',
     gatewayOrderId: orderId,
-  });
-  if (!payment) throw new AppError('Online payment order was not found', 404);
+  };
+  if (membership.role === RESIDENT_ROLE && shopIds.length === 0) {
+    paymentFilter.flat = flatId;
+  } else if (membership.role === RESIDENT_ROLE) {
+    paymentFilter.$or = [{ flat: flatId }, { shop: { $in: shopIds } }];
+  } else {
+    paymentFilter.shop = shopIds.length === 1 ? shopIds[0] : { $in: shopIds };
+  }
+  const payment = await Payment.findOne(paymentFilter);
+  if (!payment || !hasUnitAccess(payment, membership)) {
+    throw new AppError('Online payment order was not found', 404);
+  }
 
   if (payment.status === 'completed') {
     if (payment.gatewayPaymentId !== paymentId) {
@@ -1094,59 +1504,206 @@ const processRazorpayWebhook = async ({ eventType, payload }) => {
   });
 };
 
+const isWebhookProcessingStale = (event, staleCutoff) => {
+  if (!event || event.status !== 'processing') return false;
+  const startedAt = event.processingStartedAt || event.updatedAt || event.createdAt;
+  if (!startedAt) return false;
+  const startedDate = startedAt instanceof Date ? startedAt : new Date(startedAt);
+  if (Number.isNaN(startedDate.getTime())) return false;
+  return startedDate.getTime() <= staleCutoff.getTime();
+};
+
 const claimWebhookEvent = async ({
   eventId,
   eventType,
   gatewayOrderId,
   gatewayPaymentId,
   payloadHash,
+  staleAfterMs = process.env.WEBHOOK_PROCESSING_TIMEOUT_MS,
 }) => {
+  const now = new Date();
+  const processingToken = crypto.randomUUID();
+  const timeoutMs = parseWebhookStaleTimeoutMs(staleAfterMs);
+  const staleCutoff = new Date(now.getTime() - timeoutMs);
+
   try {
     return {
       event: await PaymentWebhookEvent.create({
+        provider: 'razorpay',
         eventId,
         eventType,
         gatewayOrderId,
         gatewayPaymentId,
         payloadHash,
         status: 'processing',
+        processingStartedAt: now,
+        processingToken,
+        attemptCount: 1,
       }),
       duplicate: false,
+      reclaimed: false,
+      inFlight: false,
+      processingToken,
     };
   } catch (error) {
     if (error.code !== 11000) throw error;
     const existing = await PaymentWebhookEvent.findOne({ provider: 'razorpay', eventId });
-    return { event: existing, duplicate: true };
+    if (!existing) {
+      return {
+        event: null,
+        duplicate: false,
+        reclaimed: false,
+        inFlight: false,
+        processingToken: null,
+      };
+    }
+    if (existing.payloadHash && payloadHash && existing.payloadHash !== payloadHash) {
+      throw new AppError('Razorpay webhook payload does not match existing event', 409);
+    }
+    if (existing.status === 'completed') {
+      return {
+        event: existing,
+        duplicate: true,
+        reclaimed: false,
+        inFlight: false,
+        processingToken: null,
+      };
+    }
+
+    const canReclaim =
+      existing.status === 'failed' || isWebhookProcessingStale(existing, staleCutoff);
+    if (!canReclaim) {
+      return {
+        event: existing,
+        duplicate: true,
+        reclaimed: false,
+        inFlight: true,
+        processingToken: null,
+      };
+    }
+
+    const legacyCutoffFilter = [
+      { updatedAt: { $lte: staleCutoff } },
+      { updatedAt: null, createdAt: { $lte: staleCutoff } },
+      { updatedAt: { $exists: false }, createdAt: { $lte: staleCutoff } },
+    ];
+    const reclaimed = await PaymentWebhookEvent.findOneAndUpdate(
+      {
+        _id: existing._id,
+        provider: 'razorpay',
+        eventId,
+        $or: [
+          { status: 'failed' },
+          {
+            status: 'processing',
+            processingStartedAt: { $lte: staleCutoff },
+          },
+          {
+            status: 'processing',
+            processingStartedAt: null,
+            $or: legacyCutoffFilter,
+          },
+          {
+            status: 'processing',
+            processingStartedAt: { $exists: false },
+            $or: legacyCutoffFilter,
+          },
+        ],
+      },
+      {
+        $set: {
+          status: 'processing',
+          failureMessage: null,
+          processingStartedAt: now,
+          processingToken,
+          eventType,
+          gatewayOrderId: gatewayOrderId || existing.gatewayOrderId || null,
+          gatewayPaymentId: gatewayPaymentId || existing.gatewayPaymentId || null,
+          ...(payloadHash && !existing.payloadHash ? { payloadHash } : {}),
+        },
+        $inc: { attemptCount: 1 },
+      },
+      { new: true }
+    );
+
+    if (reclaimed) {
+      return {
+        event: reclaimed,
+        duplicate: true,
+        reclaimed: true,
+        inFlight: false,
+        processingToken,
+      };
+    }
+
+    const latest = await PaymentWebhookEvent.findOne({ provider: 'razorpay', eventId });
+    if (latest?.status === 'completed') {
+      return {
+        event: latest,
+        duplicate: true,
+        reclaimed: false,
+        inFlight: false,
+        processingToken: null,
+      };
+    }
+    return {
+      event: latest || existing,
+      duplicate: true,
+      reclaimed: false,
+      inFlight: true,
+      processingToken: null,
+    };
   }
 };
 
-const markWebhookEvent = async ({ eventId, status, failureMessage = null }) =>
+const markWebhookEvent = async ({
+  eventId,
+  status,
+  failureMessage = null,
+  processingToken = null,
+}) =>
   PaymentWebhookEvent.updateOne(
-    { provider: 'razorpay', eventId },
+    {
+      provider: 'razorpay',
+      eventId,
+      ...(processingToken ? { processingToken } : {}),
+    },
     {
       $set: {
         status,
         failureMessage,
         processedAt: status === 'completed' ? new Date() : null,
+        processingToken: null,
       },
     }
   );
 
+const populateQueryIfSupported = (query, path, select) =>
+  typeof query?.populate === 'function' ? query.populate(path, select) : query;
+
 const listReceipts = async ({ societyId, membership, filters }) => {
-  const query = { society: societyId };
-  if (membership.role === RESIDENT_ROLE) {
-    const ownFlat = assertResidentFlat(membership);
-    query.flat = filters.flatId && filters.flatId !== ownFlat ? null : ownFlat;
-  } else if (filters.flatId) {
-    query.flat = filters.flatId;
-  }
+  const { query, unitOr } = buildUnitScopedQuery({
+    societyId,
+    membership,
+    filters,
+  });
+  if (unitOr) query.$or = unitOr;
   if (filters.chargeType) query.chargeType = filters.chargeType;
 
+  let receiptQuery = Receipt.find(query)
+    .sort({ issuedAt: -1 })
+    .skip((filters.page - 1) * filters.limit)
+    .limit(filters.limit);
+  receiptQuery = populateQueryIfSupported(receiptQuery, 'flat', 'wing flatNumber');
+  receiptQuery = populateQueryIfSupported(receiptQuery, 'shop', 'shopNumber shopName');
+  receiptQuery = populateQueryIfSupported(
+    receiptQuery,
+    'bill',
+    'billNumber billingMonth billingYear'
+  );
+
   const [receipts, total] = await Promise.all([
-    Receipt.find(query)
-      .sort({ issuedAt: -1 })
-      .skip((filters.page - 1) * filters.limit)
-      .limit(filters.limit),
+    receiptQuery,
     Receipt.countDocuments(query),
   ]);
   return {
@@ -1160,12 +1717,15 @@ const getReceipt = async ({ societyId, receiptId, membership }) => {
     throw new AppError('Invalid receiptId format', 400);
   }
   const receipt = await Receipt.findOne({ _id: receiptId, society: societyId });
-  if (!receipt) throw new AppError('Receipt not found in this society', 404);
-  if (
-    membership.role === RESIDENT_ROLE &&
-    String(receipt.flat) !== assertResidentFlat(membership)
-  ) {
+  if (!receipt || !hasUnitAccess(receipt, membership)) {
     throw new AppError('Receipt not found in this society', 404);
+  }
+  if (typeof receipt.populate === 'function') {
+    await receipt.populate([
+      { path: 'flat', select: 'wing flatNumber' },
+      { path: 'shop', select: 'shopNumber shopName' },
+      { path: 'bill', select: 'billNumber billingMonth billingYear' },
+    ]);
   }
   return toReceiptDTO(receipt);
 };
@@ -1182,63 +1742,130 @@ const dashboardOverdueExpression = (now) => ({
   ],
 });
 
+const billTotalsFacetStages = (overdue) => [
+  {
+    $group: {
+      _id: null,
+      count: { $sum: 1 },
+      billedAmount: { $sum: '$totalAmount' },
+      outstandingAmount: {
+        $sum: {
+          $cond: [{ $eq: ['$status', 'paid'] }, 0, '$totalAmount'],
+        },
+      },
+      overdueCount: { $sum: { $cond: [overdue, 1, 0] } },
+      overdueAmount: {
+        $sum: { $cond: [overdue, '$totalAmount', 0] },
+      },
+    },
+  },
+];
+
 const dashboardBillPipeline = ({ societyId, flatId, now }) => {
   const match = { society: societyId, ...(flatId ? { flat: flatId } : {}) };
   const overdue = dashboardOverdueExpression(now);
+  const flatMatch = {
+    $or: [
+      { unitType: 'flat' },
+      { unitType: { $exists: false }, flat: { $type: 'objectId' } },
+    ],
+  };
   return [
     { $match: match },
     {
       $facet: {
-        totals: [
-          {
-            $group: {
-              _id: null,
-              count: { $sum: 1 },
-              billedAmount: { $sum: '$totalAmount' },
-              outstandingAmount: {
-                $sum: {
-                  $cond: [{ $eq: ['$status', 'paid'] }, 0, '$totalAmount'],
-                },
-              },
-              overdueCount: { $sum: { $cond: [overdue, 1, 0] } },
-              overdueAmount: {
-                $sum: { $cond: [overdue, '$totalAmount', 0] },
-              },
-            },
-          },
-        ],
+        totals: billTotalsFacetStages(overdue),
+        residentialTotals: [{ $match: flatMatch }, ...billTotalsFacetStages(overdue)],
+        shopTotals: [{ $match: { unitType: 'shop' } }, ...billTotalsFacetStages(overdue)],
         nextDueDate: [
           { $match: { status: 'unpaid', dueDate: { $gte: now } } },
           { $sort: { dueDate: 1 } },
           { $limit: 1 },
           { $project: { _id: 0, dueDate: 1 } },
         ],
+        residentialNextDueDate: [
+          { $match: { ...flatMatch, status: 'unpaid', dueDate: { $gte: now } } },
+          { $sort: { dueDate: 1 } },
+          { $limit: 1 },
+          { $project: { _id: 0, dueDate: 1 } },
+        ],
+        shopNextDueDate: [
+          { $match: { unitType: 'shop', status: 'unpaid', dueDate: { $gte: now } } },
+          { $sort: { dueDate: 1 } },
+          { $limit: 1 },
+          { $project: { _id: 0, dueDate: 1 } },
+        ],
         flatCompliance: [
-          { $group: {
-            _id: '$flat',
-            outstandingBills: {
-              $sum: { $cond: [{ $eq: ['$status', 'paid'] }, 0, 1] },
+          { $match: { flat: { $exists: true, $ne: null } } },
+          {
+            $group: {
+              _id: '$flat',
+              outstandingBills: {
+                $sum: { $cond: [{ $eq: ['$status', 'paid'] }, 0, 1] },
+              },
+              overdueBills: { $sum: { $cond: [overdue, 1, 0] } },
             },
-            overdueBills: { $sum: { $cond: [overdue, 1, 0] } },
-          } },
-          { $group: {
-            _id: null,
-            billedFlats: { $sum: 1 },
-            fullyPaidFlats: {
-              $sum: { $cond: [{ $eq: ['$outstandingBills', 0] }, 1, 0] },
+          },
+          {
+            $group: {
+              _id: null,
+              billedFlats: { $sum: 1 },
+              fullyPaidFlats: {
+                $sum: { $cond: [{ $eq: ['$outstandingBills', 0] }, 1, 0] },
+              },
+              flatsWithOutstanding: {
+                $sum: { $cond: [{ $gt: ['$outstandingBills', 0] }, 1, 0] },
+              },
+              overdueFlats: {
+                $sum: { $cond: [{ $gt: ['$overdueBills', 0] }, 1, 0] },
+              },
             },
-            flatsWithOutstanding: {
-              $sum: { $cond: [{ $gt: ['$outstandingBills', 0] }, 1, 0] },
+          },
+        ],
+        shopCompliance: [
+          { $match: { shop: { $exists: true, $ne: null } } },
+          {
+            $group: {
+              _id: '$shop',
+              outstandingBills: {
+                $sum: { $cond: [{ $eq: ['$status', 'paid'] }, 0, 1] },
+              },
+              overdueBills: { $sum: { $cond: [overdue, 1, 0] } },
             },
-            overdueFlats: {
-              $sum: { $cond: [{ $gt: ['$overdueBills', 0] }, 1, 0] },
+          },
+          {
+            $group: {
+              _id: null,
+              billedShops: { $sum: 1 },
+              fullyPaidShops: {
+                $sum: { $cond: [{ $eq: ['$outstandingBills', 0] }, 1, 0] },
+              },
+              shopsWithOutstanding: {
+                $sum: { $cond: [{ $gt: ['$outstandingBills', 0] }, 1, 0] },
+              },
+              overdueShops: {
+                $sum: { $cond: [{ $gt: ['$overdueBills', 0] }, 1, 0] },
+              },
             },
-          } },
+          },
         ],
       },
     },
   ];
 };
+
+const effectiveUnitTypeExpr = (prefix = '$') => ({
+  $ifNull: [
+    `${prefix}unitType`,
+    {
+      $cond: [
+        { $ne: [{ $ifNull: [`${prefix}shop`, null] }, null] },
+        'shop',
+        'flat',
+      ],
+    },
+  ],
+});
 
 const dashboardPaymentPipeline = ({ societyId, flatId, payerId }) => [
   {
@@ -1263,6 +1890,8 @@ const dashboardPaymentPipeline = ({ societyId, flatId, payerId }) => [
         paymentBill: '$bill',
         paymentSociety: '$society',
         paymentFlat: '$flat',
+        paymentShop: '$shop',
+        paymentUnitType: effectiveUnitTypeExpr('$'),
       },
       pipeline: [
         {
@@ -1271,12 +1900,30 @@ const dashboardPaymentPipeline = ({ societyId, flatId, payerId }) => [
               $and: [
                 { $eq: ['$_id', '$$paymentBill'] },
                 { $eq: ['$society', '$$paymentSociety'] },
-                { $eq: ['$flat', '$$paymentFlat'] },
+                { $eq: [effectiveUnitTypeExpr('$'), '$$paymentUnitType'] },
+                {
+                  $or: [
+                    {
+                      $and: [
+                        { $eq: ['$$paymentUnitType', 'flat'] },
+                        { $ne: [{ $ifNull: ['$$paymentFlat', null] }, null] },
+                        { $eq: ['$flat', '$$paymentFlat'] },
+                      ],
+                    },
+                    {
+                      $and: [
+                        { $eq: ['$$paymentUnitType', 'shop'] },
+                        { $ne: [{ $ifNull: ['$$paymentShop', null] }, null] },
+                        { $eq: ['$shop', '$$paymentShop'] },
+                      ],
+                    },
+                  ],
+                },
               ],
             },
           },
         },
-        { $project: { status: 1 } },
+        { $project: { status: 1, unitType: 1, flat: 1, shop: 1 } },
       ],
       as: 'linkedBill',
     },
@@ -1304,100 +1951,416 @@ const dashboardPaymentPipeline = ({ societyId, flatId, payerId }) => [
   },
   {
     $group: {
-      _id: '$status',
+      _id: flatId
+        ? '$status'
+        : {
+            status: '$status',
+            unitType: effectiveUnitTypeExpr('$'),
+          },
       count: { $sum: 1 },
       amount: { $sum: '$amount' },
     },
   },
 ];
 
+const summarizeBills = (bills, now) => {
+  let count = 0;
+  let billedAmount = 0;
+  let outstandingAmount = 0;
+  let overdueCount = 0;
+  let overdueAmount = 0;
+  let nextDueDate = null;
+
+  for (const bill of bills) {
+    count += 1;
+    const total = Number(bill.totalAmount) || 0;
+    billedAmount = roundCurrency(billedAmount + total);
+    const due = new Date(bill.dueDate);
+    const isOverdue =
+      bill.status === 'overdue' || (bill.status === 'unpaid' && due < now);
+    if (bill.status !== 'paid') {
+      outstandingAmount = roundCurrency(outstandingAmount + total);
+    }
+    if (isOverdue) {
+      overdueCount += 1;
+      overdueAmount = roundCurrency(overdueAmount + total);
+    }
+    if (bill.status === 'unpaid' && due >= now) {
+      if (!nextDueDate || due < nextDueDate) {
+        nextDueDate = due;
+      }
+    }
+  }
+  return {
+    count,
+    billedAmount,
+    outstandingAmount,
+    overdueCount,
+    overdueAmount,
+    nextDueDate,
+  };
+};
+
+const formatBillSummary = (billSummary = {}, nextDueDate = null) => ({
+  count: billSummary.count || 0,
+  billedAmount: billSummary.billedAmount || 0,
+  outstandingAmount: billSummary.outstandingAmount || 0,
+  overdueCount: billSummary.overdueCount || 0,
+  overdueAmount: billSummary.overdueAmount || 0,
+  nextDueDate,
+});
+
+const isShopUnitRecord = (record, shopId) => {
+  if (!record || idString(record.shop) !== shopId) return false;
+  const effectiveUnitType = record.unitType || (record.shop ? 'shop' : 'flat');
+  return effectiveUnitType === 'shop';
+};
+
+const matchesShopEntitySociety = (bill, payment, shop) => {
+  const shopSociety = idString(shop?.society);
+  const billSociety = idString(bill?.society);
+  const paymentSociety = idString(payment?.society);
+  if (billSociety && paymentSociety && billSociety !== paymentSociety) return false;
+  if (shopSociety && billSociety && shopSociety !== billSociety) return false;
+  if (shopSociety && paymentSociety && shopSociety !== paymentSociety) return false;
+  return true;
+};
+
+const buildShopDashboardCards = ({ shops, bills, payments, payerId, now }) => {
+  const validShopBills = [];
+  const billById = new Map();
+  const billsByShop = new Map();
+  const paymentsByShop = new Map();
+
+  for (const bill of bills) {
+    const shopId = idString(bill.shop);
+    if (!shopId || !isShopUnitRecord(bill, shopId)) continue;
+    validShopBills.push(bill);
+    billById.set(String(bill._id), bill);
+    if (!billsByShop.has(shopId)) billsByShop.set(shopId, []);
+    billsByShop.get(shopId).push(bill);
+  }
+  for (const payment of payments) {
+    const shopId = idString(payment.shop);
+    if (!shopId || !isShopUnitRecord(payment, shopId)) continue;
+    if (!paymentsByShop.has(shopId)) paymentsByShop.set(shopId, []);
+    paymentsByShop.get(shopId).push(payment);
+  }
+
+  return shops.map((shop) => {
+    const shopId = String(shop._id);
+    const shopBills = billsByShop.get(shopId) || [];
+    const shopPayments = paymentsByShop.get(shopId) || [];
+
+    let completedAmount = 0;
+    let pendingCount = 0;
+    let pendingAmount = 0;
+    for (const payment of shopPayments) {
+      const linkedBill = billById.get(idString(payment.bill));
+      if (
+        !linkedBill ||
+        !isShopUnitRecord(linkedBill, shopId) ||
+        !matchesShopEntitySociety(linkedBill, payment, shop)
+      ) {
+        continue;
+      }
+      if (payment.status === 'completed' && linkedBill.status === 'paid') {
+        completedAmount = roundCurrency(completedAmount + (Number(payment.amount) || 0));
+      } else if (
+        payment.status === 'pending_verification' &&
+        (!payerId || idString(payment.payer) === String(payerId)) &&
+        ['unpaid', 'overdue'].includes(linkedBill.status)
+      ) {
+        pendingCount += 1;
+        pendingAmount = roundCurrency(pendingAmount + (Number(payment.amount) || 0));
+      }
+    }
+
+    const currentBillDoc = shopBills.find((b) => b.status !== 'paid') || shopBills[0] || null;
+    return {
+      shop: toShopDTO(shop),
+      bills: summarizeBills(shopBills, now),
+      collections: { completedAmount },
+      pendingPaymentVerifications: {
+        count: pendingCount,
+        amount: pendingAmount,
+      },
+      currentBill: currentBillDoc ? toBillDTO(currentBillDoc, null, shop) : null,
+      recentBills: shopBills.slice(0, 5).map((bill) => toBillDTO(bill, null, shop)),
+      recentPayments: shopPayments.slice(0, 5).map(toPaymentDTO),
+    };
+  });
+};
+
+const fetchOwnedShopsDashboardData = async ({ societyObjectId, ownShopIds, payerId, now }) => {
+  const shopObjectIds = ownShopIds.map((id) => new mongoose.Types.ObjectId(id));
+  const shopMatch = shopObjectIds.length === 1 ? shopObjectIds[0] : { $in: shopObjectIds };
+  const [shops, shopBills, shopPayments] = await Promise.all([
+    Shop.find({ _id: { $in: shopObjectIds }, society: societyObjectId }).sort({
+      shopNumber: 1,
+    }),
+    Bill.find({ society: societyObjectId, shop: shopMatch })
+      .populate('shop')
+      .sort({ billingYear: -1, billingMonth: -1, createdAt: -1 }),
+    Payment.find({
+      society: societyObjectId,
+      shop: shopMatch,
+      status: { $in: ['initiated', 'pending_verification', 'completed', 'rejected', 'failed'] },
+      ...(payerId
+        ? {
+            $or: [
+              { status: { $ne: 'pending_verification' } },
+              { status: 'pending_verification', payer: payerId },
+            ],
+          }
+        : {}),
+    })
+      .populate('shop', 'shopNumber shopName')
+      .populate('bill', 'billNumber billingMonth billingYear unitType')
+      .sort({ createdAt: -1 }),
+  ]);
+
+  const cards = buildShopDashboardCards({
+    shops,
+    bills: shopBills,
+    payments: shopPayments,
+    payerId,
+    now,
+  });
+  return { shops, shopBills, shopPayments, cards };
+};
+
 const dashboard = async ({ societyId, membership }) => {
-  const isResident = membership.role === RESIDENT_ROLE;
   const societyObjectId = new mongoose.Types.ObjectId(societyId);
+  const now = new Date();
+
+  if (membership.role === SHOP_OWNER_ROLE) {
+    const ownShopIds = assertShopOwnerShops(membership);
+    const payerId = new mongoose.Types.ObjectId(membership.userId);
+    const { shops, shopBills, shopPayments, cards } = await fetchOwnedShopsDashboardData({
+      societyObjectId,
+      ownShopIds,
+      payerId,
+      now,
+    });
+    const shopById = new Map(shops.map((shop) => [String(shop._id), shop]));
+    const completedAmount = roundCurrency(
+      cards.reduce((sum, card) => sum + card.collections.completedAmount, 0)
+    );
+    const pendingCount = cards.reduce(
+      (sum, card) => sum + card.pendingPaymentVerifications.count,
+      0
+    );
+    const pendingAmount = roundCurrency(
+      cards.reduce((sum, card) => sum + card.pendingPaymentVerifications.amount, 0)
+    );
+
+    return {
+      role: membership.role,
+      shopIds: ownShopIds,
+      shops: cards,
+      bills: summarizeBills(shopBills, now),
+      collections: { completedAmount },
+      pendingPaymentVerifications: { count: pendingCount, amount: pendingAmount },
+      recentBills: shopBills
+        .slice(0, 10)
+        .map((bill) => toBillDTO(bill, null, shopById.get(idString(bill.shop)) || bill.shop)),
+      recentPayments: shopPayments.slice(0, 10).map(toPaymentDTO),
+    };
+  }
+
+  const isResident = membership.role === RESIDENT_ROLE;
   const flatId = isResident
     ? new mongoose.Types.ObjectId(assertResidentFlat(membership))
     : null;
+  const ownShopIds = isResident ? getOwnShopIds(membership) : [];
   const billMatch = {
     society: societyObjectId,
     ...(flatId ? { flat: flatId } : {}),
   };
-  const now = new Date();
 
-  const [billAggregates, paymentAggregates, flatCount, recentBills, recentPayments] =
-    await Promise.all([
-      Bill.aggregate(
-        dashboardBillPipeline({ societyId: societyObjectId, flatId, now })
-      ),
-      Payment.aggregate(
-        dashboardPaymentPipeline({
-          societyId: societyObjectId,
-          flatId,
-          payerId: isResident
-            ? new mongoose.Types.ObjectId(membership.userId)
-            : null,
-        })
-      ),
-      isResident
-        ? Promise.resolve(null)
-        : Flat.countDocuments({ society: societyObjectId }),
-      Bill.find(billMatch)
-        .populate('flat')
-        .sort({ billingYear: -1, billingMonth: -1, createdAt: -1 })
-        .limit(5),
-      Payment.find({
-        ...billMatch,
-        status: { $in: ['initiated', 'pending_verification', 'completed', 'rejected', 'failed'] },
+  const [
+    billAggregates,
+    paymentAggregates,
+    flatCount,
+    shopTotalCount,
+    shopActiveCount,
+    recentBills,
+    recentPayments,
+    residentShopData,
+  ] = await Promise.all([
+    Bill.aggregate(
+      dashboardBillPipeline({ societyId: societyObjectId, flatId, now })
+    ),
+    Payment.aggregate(
+      dashboardPaymentPipeline({
+        societyId: societyObjectId,
+        flatId,
+        payerId: isResident
+          ? new mongoose.Types.ObjectId(membership.userId)
+          : null,
       })
-        .populate('flat', 'wing flatNumber')
-        .populate('bill', 'billNumber billingMonth billingYear')
-        .sort({ createdAt: -1 })
-        .limit(10),
-    ]);
+    ),
+    isResident
+      ? Promise.resolve(null)
+      : Flat.countDocuments({ society: societyObjectId }),
+    isResident
+      ? Promise.resolve(null)
+      : Shop.countDocuments({ society: societyObjectId }),
+    isResident
+      ? Promise.resolve(null)
+      : Shop.countDocuments({ society: societyObjectId, isActive: true }),
+    Bill.find(billMatch)
+      .populate('flat')
+      .populate('shop')
+      .sort({ billingYear: -1, billingMonth: -1, createdAt: -1 })
+      .limit(5),
+    Payment.find({
+      ...billMatch,
+      status: {
+        $in: [
+          'initiated',
+          'pending_verification',
+          'completed',
+          'rejected',
+          'failed',
+        ],
+      },
+    })
+      .populate('flat', 'wing flatNumber')
+      .populate('shop', 'shopNumber shopName')
+      .populate('bill', 'billNumber billingMonth billingYear unitType')
+      .sort({ createdAt: -1 })
+      .limit(10),
+    isResident && ownShopIds.length > 0
+      ? fetchOwnedShopsDashboardData({
+          societyObjectId,
+          ownShopIds,
+          payerId: new mongoose.Types.ObjectId(membership.userId),
+          now,
+        })
+      : Promise.resolve(null),
+  ]);
 
   const aggregate = billAggregates[0] || {};
   const billSummary = aggregate.totals?.[0] || {};
   const nextDueDate = aggregate.nextDueDate?.[0]?.dueDate || null;
   const flatSummary = aggregate.flatCompliance?.[0] || {};
-  const paymentSummary = paymentAggregates.reduce(
+  const shopComplianceRaw = aggregate.shopCompliance?.[0] || {};
+  const paymentTotals = paymentAggregates.reduce(
     (summary, payment) => {
-      if (payment._id === 'completed') {
-        summary.completedAmount += payment.amount || 0;
+      const status =
+        typeof payment._id === 'object' && payment._id !== null
+          ? payment._id.status
+          : payment._id;
+      const unitType =
+        typeof payment._id === 'object' && payment._id !== null
+          ? payment._id.unitType
+          : 'flat';
+      const target = unitType === 'shop' ? summary.shop : summary.residential;
+
+      if (status === 'completed') {
+        summary.combined.completedAmount = roundCurrency(
+          summary.combined.completedAmount + (payment.amount || 0)
+        );
+        target.completedAmount = roundCurrency(
+          target.completedAmount + (payment.amount || 0)
+        );
       }
-      if (payment._id === 'pending_verification') {
-        summary.pendingCount += payment.count || 0;
-        summary.pendingAmount += payment.amount || 0;
+      if (status === 'pending_verification') {
+        summary.combined.pendingCount += payment.count || 0;
+        summary.combined.pendingAmount = roundCurrency(
+          summary.combined.pendingAmount + (payment.amount || 0)
+        );
+        target.pendingCount += payment.count || 0;
+        target.pendingAmount = roundCurrency(
+          target.pendingAmount + (payment.amount || 0)
+        );
       }
       return summary;
     },
-    { completedAmount: 0, pendingCount: 0, pendingAmount: 0 }
+    {
+      combined: { completedAmount: 0, pendingCount: 0, pendingAmount: 0 },
+      residential: { completedAmount: 0, pendingCount: 0, pendingAmount: 0 },
+      shop: { completedAmount: 0, pendingCount: 0, pendingAmount: 0 },
+    }
   );
 
   const result = {
     role: membership.role,
-    ...(isResident ? { flatId: String(flatId) } : { flats: { total: flatCount } }),
-    bills: {
-      count: billSummary.count || 0,
-      billedAmount: billSummary.billedAmount || 0,
-      outstandingAmount: billSummary.outstandingAmount || 0,
-      overdueCount: billSummary.overdueCount || 0,
-      overdueAmount: billSummary.overdueAmount || 0,
-      nextDueDate,
-    },
-    collections: { completedAmount: paymentSummary.completedAmount },
+    ...(isResident
+      ? {
+          flatId: String(flatId),
+          ...(residentShopData
+            ? {
+                shopIds: ownShopIds,
+                shops: residentShopData.cards,
+              }
+            : {}),
+        }
+      : {
+          flats: { total: flatCount },
+          shops: { total: shopTotalCount || 0, active: shopActiveCount || 0 },
+        }),
+    bills: formatBillSummary(billSummary, nextDueDate),
+    collections: { completedAmount: paymentTotals.combined.completedAmount },
     pendingPaymentVerifications: {
-      count: paymentSummary.pendingCount,
-      amount: paymentSummary.pendingAmount,
+      count: paymentTotals.combined.pendingCount,
+      amount: paymentTotals.combined.pendingAmount,
     },
-    recentBills: recentBills.map((bill) => toBillDTO(bill, bill.flat)),
+    recentBills: recentBills.map((bill) => toBillDTO(bill, bill.flat, bill.shop)),
     recentPayments: recentPayments.map(toPaymentDTO),
   };
 
   if (!isResident) {
+    const hasFacetedUnits =
+      Array.isArray(aggregate.residentialTotals) ||
+      Array.isArray(aggregate.shopTotals);
+    const residentialBillRaw = hasFacetedUnits
+      ? aggregate.residentialTotals?.[0] || {}
+      : billSummary;
+    const shopBillRaw = hasFacetedUnits ? aggregate.shopTotals?.[0] || {} : {};
+    const residentialNextDueDate = hasFacetedUnits
+      ? aggregate.residentialNextDueDate?.[0]?.dueDate || null
+      : nextDueDate;
+    const shopNextDueDate = hasFacetedUnits
+      ? aggregate.shopNextDueDate?.[0]?.dueDate || null
+      : null;
+
     result.flatCompliance = {
       billedFlats: flatSummary.billedFlats || 0,
       fullyPaidFlats: flatSummary.fullyPaidFlats || 0,
       flatsWithOutstanding: flatSummary.flatsWithOutstanding || 0,
       overdueFlats: flatSummary.overdueFlats || 0,
+    };
+    result.shopCompliance = {
+      billedShops: shopComplianceRaw.billedShops || 0,
+      fullyPaidShops: shopComplianceRaw.fullyPaidShops || 0,
+      shopsWithOutstanding: shopComplianceRaw.shopsWithOutstanding || 0,
+      overdueShops: shopComplianceRaw.overdueShops || 0,
+    };
+    result.residentialSummary = {
+      bills: formatBillSummary(residentialBillRaw, residentialNextDueDate),
+      collections: { completedAmount: paymentTotals.residential.completedAmount },
+      pendingPaymentVerifications: {
+        count: paymentTotals.residential.pendingCount,
+        amount: paymentTotals.residential.pendingAmount,
+      },
+      compliance: result.flatCompliance,
+    };
+    result.shopSummary = {
+      bills: formatBillSummary(shopBillRaw, shopNextDueDate),
+      collections: { completedAmount: paymentTotals.shop.completedAmount },
+      pendingPaymentVerifications: {
+        count: paymentTotals.shop.pendingCount,
+        amount: paymentTotals.shop.pendingAmount,
+      },
+      compliance: result.shopCompliance,
+    };
+    result.combinedSummary = {
+      bills: result.bills,
+      collections: result.collections,
+      pendingPaymentVerifications: result.pendingPaymentVerifications,
     };
   }
   return result;
@@ -1407,10 +2370,16 @@ module.exports = {
   calculateBillCharges,
   listFlats,
   getFlat,
-  updateFlatChargeOverrides,
+  listShops,
+  getShop,
+  createShop,
+  updateShop,
   getMaintenanceConfig,
   updateMaintenanceConfig,
+  getShopMaintenanceConfig,
+  updateShopMaintenanceConfig,
   generateBills,
+  generateShopBills,
   listBills,
   getBill,
   listPayments,
@@ -1421,6 +2390,8 @@ module.exports = {
   processRazorpayWebhook,
   claimWebhookEvent,
   markWebhookEvent,
+  buildShopDashboardCards,
+  dashboardPaymentPipeline,
   listReceipts,
   getReceipt,
   dashboard,
