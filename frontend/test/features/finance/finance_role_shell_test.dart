@@ -135,10 +135,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('dashboard-role-treasurer')));
       await tester.pumpAndSettle();
       expect(find.byType(FinanceRoleShell), findsOneWidget);
-      expect(
-        find.text('Treasurer overview · Society Ease Demo'),
-        findsOneWidget,
-      );
+      expect(find.text('Treasurer Dashboard'), findsOneWidget);
+      expect(find.textContaining('Society Ease Demo'), findsOneWidget);
       expect(requestedRoles, ['treasurer']);
       expect(find.textContaining('prototype sample data'), findsNothing);
     },
@@ -186,8 +184,15 @@ void main() {
 
         final labels = switch (role) {
           'resident' => ['Home', 'Bills', 'Payments', 'Receipts', 'Profile'],
-          'treasurer' => ['Home', 'Flats', 'Bills', 'Verify', 'Rates'],
-          _ => ['Home', 'Flats', 'Bills', 'Reports', 'Rates'],
+          'treasurer' => [
+            'Dashboard',
+            'All Flats',
+            'Bills',
+            'Verify',
+            'Reports',
+            'Profile',
+          ],
+          _ => ['Dashboard', 'All Flats', 'Dues', 'Reports', 'Profile'],
         };
         for (final label in labels) {
           await tester.tap(find.text(label).last);

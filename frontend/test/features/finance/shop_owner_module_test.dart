@@ -1081,23 +1081,36 @@ void main() {
           findsOneWidget,
         );
 
-        await tester.tap(find.text('Flats').last);
+        await tester.tap(find.text('All Flats'));
         await tester.pumpAndSettle();
-        expect(find.text('1 flats'), findsOneWidget);
+        expect(find.text('Flat-Wise Payment Status'), findsOneWidget);
+        expect(find.text('Flat A-101'), findsOneWidget);
         await tester.tap(find.text('Shops'));
         await tester.pumpAndSettle();
         expect(find.text('Add commercial shop'), findsOneWidget);
         expect(find.text('S-01 • Fresh Mart'), findsOneWidget);
 
-        await tester.tap(find.text('Bills').last);
+        await tester.tap(find.text('Profile'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.text('Society Bills Overview (Read-Only)'),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Society Bills Overview (Read-Only)'));
         await tester.pumpAndSettle();
         expect(find.text('Commercial shops'), findsOneWidget);
         expect(
-          find.textContaining('Shop S-01 • Fresh Mart · Commercial · SBILL-202612-S-01'),
+          find.textContaining(
+            'Shop S-01 • Fresh Mart · Commercial · SBILL-202612-S-01',
+          ),
           findsOneWidget,
         );
+        await tester.pageBack();
+        await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Rates').last);
+        await tester.ensureVisible(find.text('Maintenance & Parking Rates'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Maintenance & Parking Rates'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Commercial Shops'));
         await tester.pumpAndSettle();

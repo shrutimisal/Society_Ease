@@ -10,6 +10,8 @@ import 'finance_billing_page.dart';
 import 'finance_dashboard_page.dart';
 import 'finance_operations_pages.dart';
 import 'finance_payments_pages.dart';
+import 'secretary_authenticated_shell.dart';
+import 'treasurer_authenticated_shell.dart';
 
 class FinanceRoleShell extends StatefulWidget {
   const FinanceRoleShell({
@@ -46,6 +48,7 @@ class _FinanceRoleShellState extends State<FinanceRoleShell> {
 
   bool get _isResident => widget.membership.role == 'resident';
   bool get _isTreasurer => widget.membership.role == 'treasurer';
+  bool get _isSecretary => widget.membership.role == 'secretary';
 
   List<_RoleDestination> get _destinations {
     if (_isResident) {
@@ -115,6 +118,28 @@ class _FinanceRoleShellState extends State<FinanceRoleShell> {
   @override
   Widget build(BuildContext context) {
     final repository = FinanceRepositoryProvider.of(context);
+    if (_isTreasurer) {
+      return TreasurerAuthenticatedShell(
+        key: ValueKey(
+          '${widget.membership.id}:${widget.membership.societyId}:${widget.membership.role}',
+        ),
+        membership: widget.membership,
+        user: widget.user,
+        repository: repository,
+        onSignOut: _signOut,
+      );
+    }
+    if (_isSecretary) {
+      return SecretaryAuthenticatedShell(
+        key: ValueKey(
+          '${widget.membership.id}:${widget.membership.societyId}:${widget.membership.role}',
+        ),
+        membership: widget.membership,
+        user: widget.user,
+        repository: repository,
+        onSignOut: _signOut,
+      );
+    }
     final destination = _destinations[_selectedIndex];
     final page = _buildPage(repository);
     return Scaffold(

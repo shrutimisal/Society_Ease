@@ -66,10 +66,13 @@ void main() {
         expect(find.textContaining('prototype sample data'), findsNothing);
       } else {
         expect(find.byType(FinanceRoleShell), findsOneWidget);
-        expect(
-          find.text('${_title(role)} overview · Live Society'),
-          findsOneWidget,
-        );
+        if (role == 'treasurer') {
+          expect(find.text('Treasurer Dashboard'), findsOneWidget);
+          expect(find.textContaining('Live Society'), findsOneWidget);
+        } else {
+          expect(find.text('Secretary Portal'), findsOneWidget);
+          expect(find.textContaining('Live Society'), findsOneWidget);
+        }
         expect(find.textContaining('prototype sample data'), findsNothing);
       }
       expect(find.text('Switch dashboard'), findsNothing);
@@ -127,10 +130,13 @@ void main() {
       await tester.tap(find.text('${_title(roles.last)} dashboard').last);
       await tester.pumpAndSettle();
       expect(find.byType(FinanceRoleShell), findsOneWidget);
-      expect(
-        find.text('${_title(roles.last)} overview · Live Society'),
-        findsOneWidget,
-      );
+      if (roles.last == 'treasurer') {
+        expect(find.text('Treasurer Dashboard'), findsOneWidget);
+        expect(find.textContaining('Live Society'), findsOneWidget);
+      } else {
+        expect(find.text('Secretary Portal'), findsOneWidget);
+        expect(find.textContaining('Live Society'), findsOneWidget);
+      }
       expect(storage.dashboardSelection, 'membership-1:${roles.last}');
       expect(find.byType(ResidentShell), findsNothing);
       expect(find.byType(TreasurerShell), findsNothing);
