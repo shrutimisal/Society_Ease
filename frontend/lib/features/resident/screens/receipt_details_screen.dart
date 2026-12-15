@@ -65,7 +65,14 @@ class _ReceiptDetailsScreenState extends State<ReceiptDetailsScreen> {
     backgroundColor: AppColors.background,
     appBar: AppBar(
       backgroundColor: AppColors.surface,
-      title: const Text('Payment Receipt'),
+      title: const Text(
+        'Official Society Receipt',
+        style: TextStyle(
+          color: AppColors.navy,
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
     ),
     body:
         FutureBuilder<
@@ -99,12 +106,6 @@ class _ReceiptDetailsScreenState extends State<ReceiptDetailsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Icon(
-                        Icons.verified_outlined,
-                        color: AppColors.success,
-                        size: 38,
-                      ),
-                      const SizedBox(height: 10),
                       Text(
                         membership.societyName,
                         textAlign: TextAlign.center,
@@ -119,6 +120,42 @@ class _ReceiptDetailsScreenState extends State<ReceiptDetailsScreen> {
                         'Official payment receipt',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: AppColors.textSecondary),
+                      ),
+                      const SizedBox(height: 14),
+                      const Divider(color: AppColors.navy, thickness: 1.4),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.verified,
+                            color: AppColors.success,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 6),
+                          const Expanded(
+                            child: Text(
+                              'DIGITALLY VERIFIED',
+                              style: TextStyle(
+                                color: AppColors.success,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Text(
+                                receipt.receiptNumber,
+                                style: const TextStyle(
+                                  color: AppColors.blue,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       const Divider(height: 28),
                       _ReceiptRow(
@@ -141,7 +178,9 @@ class _ReceiptDetailsScreenState extends State<ReceiptDetailsScreen> {
                         _ReceiptRow(
                           label: 'Flat',
                           value:
-                              receipt.flatNumber ?? membership.flatNumber ?? '—',
+                              receipt.flatNumber ??
+                              membership.flatNumber ??
+                              '—',
                         ),
                       _ReceiptRow(
                         label: 'Charge',

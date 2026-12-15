@@ -55,19 +55,27 @@ class ResidentProfileScreen extends StatelessWidget {
       ] else
         const (label: 'Account Role', value: 'Shop Owner'),
     ];
-    final profileError = isShopOwnerOnly ? finance.shopsError : finance.flatError;
-    final retryProfile = isShopOwnerOnly ? finance.retryShops : finance.retryFlat;
+    final profileError = isShopOwnerOnly
+        ? finance.shopsError
+        : finance.flatError;
+    final retryProfile = isShopOwnerOnly
+        ? finance.retryShops
+        : finance.retryFlat;
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         backgroundColor: AppColors.surface,
-        title: const Text('My Profile'),
+        title: const Text(
+          'Resident Profile & Settings',
+          style: TextStyle(
+            color: AppColors.navy,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
       ),
       body: profileError != null
-          ? FinanceErrorState(
-              error: profileError,
-              onRetry: retryProfile,
-            )
+          ? FinanceErrorState(error: profileError, onRetry: retryProfile)
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -81,12 +89,17 @@ class ResidentProfileScreen extends StatelessWidget {
                   child: Column(
                     children: [
                       CircleAvatar(
-                        radius: 34,
+                        radius: 36,
                         backgroundColor: AppColors.blueSoft,
                         child: Text(
-                          user.fullName.isEmpty
-                              ? '?'
-                              : user.fullName[0].toUpperCase(),
+                          user.fullName.trim().isEmpty
+                              ? 'RS'
+                              : user.fullName
+                                    .trim()
+                                    .split(RegExp(r'\s+'))
+                                    .take(2)
+                                    .map((part) => part[0].toUpperCase())
+                                    .join(),
                           style: const TextStyle(
                             color: AppColors.navy,
                             fontSize: 24,
@@ -140,6 +153,41 @@ class ResidentProfileScreen extends StatelessWidget {
                             label: detail.label,
                             value: detail.value!,
                           ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Housing Society Details',
+                        style: TextStyle(
+                          color: AppColors.navy,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _ProfileRow(
+                        label: 'Society Name',
+                        value: membership.societyName,
+                      ),
+                      _ProfileRow(
+                        label: 'Membership Status',
+                        value: membership.status,
+                      ),
+                      _ProfileRow(
+                        label: 'Account Role',
+                        value: membership.role.replaceAll('_', ' '),
+                      ),
                     ],
                   ),
                 ),

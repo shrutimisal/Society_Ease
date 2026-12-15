@@ -19,7 +19,15 @@ class ReceiptListScreen extends StatelessWidget {
       backgroundColor: AppColors.background,
       appBar: AppBar(
         backgroundColor: AppColors.surface,
-        title: const Text('Payment Receipts'),
+        elevation: 0,
+        title: const Text(
+          'Payment Receipts',
+          style: TextStyle(
+            color: AppColors.navy,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
       ),
       body: state.receiptsError != null
           ? FinanceErrorState(
@@ -56,33 +64,77 @@ class ReceiptListScreen extends StatelessWidget {
                         final unitSubtitle = receipt.isShopReceipt
                             ? '${receipt.unitDisplayLabel} · Commercial'
                             : receipt.unitDisplayLabel;
-                        return Card(
+                        return Container(
                           margin: const EdgeInsets.only(bottom: 12),
-                          child: ListTile(
-                            leading: Icon(
-                              receipt.isShopReceipt
-                                  ? Icons.storefront_outlined
-                                  : Icons.receipt_long_outlined,
-                              color: AppColors.success,
-                            ),
-                            title: Text(receipt.receiptNumber),
-                            subtitle: Text(
-                              '${receipt.chargeType.replaceAll('_', ' ')} · $unitSubtitle\n${AppFormatters.formatDate(receipt.issuedAt)} · Bill ${billNumber ?? receipt.billId}',
-                            ),
-                            isThreeLine: true,
-                            trailing: Text(
-                              AppFormatters.formatCurrency(
-                                receipt.amountReceived,
+                          decoration: BoxDecoration(
+                            color: AppColors.surface,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => withResidentFinance(
+                                    context,
+                                    ReceiptDetailsScreen(receipt: receipt),
+                                  ),
+                                ),
                               ),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => withResidentFinance(
-                                  context,
-                                  ReceiptDetailsScreen(receipt: receipt),
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Icon(
+                                          receipt.isShopReceipt
+                                              ? Icons.storefront_outlined
+                                              : Icons.receipt_long_outlined,
+                                          color: AppColors.success,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            receipt.receiptNumber,
+                                            style: const TextStyle(
+                                              color: AppColors.navy,
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          AppFormatters.formatCurrency(
+                                            receipt.amountReceived,
+                                          ),
+                                          style: const TextStyle(
+                                            color: AppColors.navy,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const Divider(height: 20),
+                                    Text(
+                                      '${receipt.chargeType.replaceAll('_', ' ')} · $unitSubtitle',
+                                      style: const TextStyle(
+                                        color: AppColors.textPrimary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      '${AppFormatters.formatDate(receipt.issuedAt)} · Bill ${billNumber ?? receipt.billId}',
+                                      style: const TextStyle(
+                                        color: AppColors.textSecondary,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),

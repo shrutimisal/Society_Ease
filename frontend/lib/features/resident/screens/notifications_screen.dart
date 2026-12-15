@@ -13,11 +13,38 @@ class NotificationsScreen extends StatelessWidget {
       backgroundColor: AppColors.surface,
       title: const Text('Notifications'),
     ),
-    body: const EmptyStateView(
-      icon: Icons.notifications_off_outlined,
-      title: 'Notifications unavailable',
-      message:
-          'A live notifications service is not available yet. No sample notifications are shown.',
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.blueSoft,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.blue.withValues(alpha: .25)),
+          ),
+          child: const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.info_outline, color: AppColors.navy),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Society announcements and payment reminders will appear here when a live notifications service is available.',
+                  style: TextStyle(color: AppColors.navy, height: 1.4),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
+        const EmptyStateView(
+          icon: Icons.notifications_off_outlined,
+          title: 'Notifications unavailable',
+          message:
+              'No sample notifications are shown in the authenticated application.',
+        ),
+      ],
     ),
   );
 }

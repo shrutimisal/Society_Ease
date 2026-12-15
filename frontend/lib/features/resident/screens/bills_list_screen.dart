@@ -57,7 +57,9 @@ class _BillsListScreenState extends State<BillsListScreen>
         backgroundColor: AppColors.surface,
         elevation: 0,
         title: Text(
-          state.isShopOwnerOnly ? 'Shop Maintenance Bills' : 'Maintenance Bills',
+          state.isShopOwnerOnly
+              ? 'Shop Maintenance Bills'
+              : 'Maintenance Bills',
           style: const TextStyle(
             color: AppColors.navy,
             fontSize: 18,
@@ -69,6 +71,11 @@ class _BillsListScreenState extends State<BillsListScreen>
           labelColor: AppColors.navy,
           unselectedLabelColor: AppColors.textSecondary,
           indicatorColor: AppColors.navy,
+          indicatorWeight: 3,
+          labelStyle: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 13,
+          ),
           tabs: [
             Tab(text: 'All (${allBills.length})'),
             Tab(text: 'Unpaid (${unpaidBills.length})'),

@@ -142,34 +142,45 @@ class _ResidentShellState extends State<ResidentShell> {
             ],
           ),
         ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _currentIndex,
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          onDestinationSelected: _onTabChange,
-          destinations: const [
-            NavigationDestination(
+        bottomNavigationBar: BottomNavigationBar(
+          currentIndex: _currentIndex,
+          onTap: _onTabChange,
+          type: BottomNavigationBarType.fixed,
+          backgroundColor: AppColors.surface,
+          selectedItemColor: AppColors.blue,
+          unselectedItemColor: AppColors.textSecondary,
+          selectedLabelStyle: const TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 12,
+          ),
+          unselectedLabelStyle: const TextStyle(
+            fontWeight: FontWeight.w500,
+            fontSize: 11,
+          ),
+          items: const [
+            BottomNavigationBarItem(
               icon: Icon(Icons.dashboard_outlined),
-              selectedIcon: Icon(Icons.dashboard),
+              activeIcon: Icon(Icons.dashboard),
               label: 'Dashboard',
             ),
-            NavigationDestination(
+            BottomNavigationBarItem(
               icon: Icon(Icons.receipt_long_outlined),
-              selectedIcon: Icon(Icons.receipt_long),
+              activeIcon: Icon(Icons.receipt_long),
               label: 'Bills',
             ),
-            NavigationDestination(
+            BottomNavigationBarItem(
               icon: Icon(Icons.history_outlined),
-              selectedIcon: Icon(Icons.history),
+              activeIcon: Icon(Icons.history),
               label: 'Payments',
             ),
-            NavigationDestination(
+            BottomNavigationBarItem(
               icon: Icon(Icons.check_circle_outline),
-              selectedIcon: Icon(Icons.check_circle),
+              activeIcon: Icon(Icons.check_circle),
               label: 'Receipts',
             ),
-            NavigationDestination(
+            BottomNavigationBarItem(
               icon: Icon(Icons.person_outline),
-              selectedIcon: Icon(Icons.person),
+              activeIcon: Icon(Icons.person),
               label: 'Profile',
             ),
           ],

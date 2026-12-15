@@ -29,6 +29,10 @@ class ResidentDashboardScreen extends StatelessWidget {
     final dashboard = data.dashboard;
     final flat = data.flat;
     final isShopOwnerOnly = state.isShopOwnerOnly;
+    final maintenanceSummary = ResidentMaintenanceSummary.fromRecords(
+      bills: data.bills,
+      payments: data.payments,
+    );
     final pendingBillIds = data.payments
         .where((payment) => payment.status == 'pending_verification')
         .map((payment) => payment.billId)
@@ -141,11 +145,7 @@ class ResidentDashboardScreen extends StatelessWidget {
               onViewBills: () => onTabChange(1),
             ),
             const SizedBox(height: 12),
-            _SummaryCard(
-              paidAmount: dashboard.collectedAmount,
-              pendingAmount: dashboard.pendingVerificationAmount,
-              pendingCount: dashboard.pendingVerificationCount,
-            ),
+            _SummaryCard(summary: maintenanceSummary),
             if (shopCards.isNotEmpty ||
                 (isShopOwnerOnly && state.shopsError != null)) ...[
               const SizedBox(height: 20),
@@ -198,9 +198,9 @@ class ResidentDashboardScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
-            Wrap(
+            Row(
               spacing: 10,
-              runSpacing: 10,
+              // runSpacing: 10,
               children: [
                 _QuickAction(
                   icon: Icons.receipt_long_outlined,
@@ -237,11 +237,11 @@ class ResidentDashboardScreen extends StatelessWidget {
                           ),
                   ),
                 ],
-                _QuickAction(
-                  icon: Icons.history_outlined,
-                  label: 'Payment History',
-                  onTap: () => onTabChange(2),
-                ),
+                // _QuickAction(
+                //   icon: Icons.history_outlined,
+                //   label: 'Payment History',
+                //   onTap: () => onTabChange(2),
+                // ),
                 _QuickAction(
                   icon: Icons.verified_outlined,
                   label: 'Receipts',
@@ -249,41 +249,92 @@ class ResidentDashboardScreen extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 24),
-            _SectionHeader(
-              title: 'Recent Bills',
-              action: 'View All',
-              onTap: () => onTabChange(1),
-            ),
-            const SizedBox(height: 8),
-            if (state.billsError != null)
-              FinanceErrorState(
-                error: state.billsError!,
-                onRetry: state.retryBills,
-              )
-            else if (recentBills.isEmpty)
-              EmptyStateView(
-                icon: Icons.receipt_long_outlined,
-                title: 'No Bills Found',
-                message: isShopOwnerOnly
-                    ? 'Bills for your shops will appear here when issued.'
-                    : 'Bills for your flat will appear here when issued.',
-              )
-            else
-              for (final bill in recentBills.take(3))
-                _RecentBillTile(
-                  bill: bill,
-                  pending: pendingBillIds.contains(bill.id),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => withResidentFinance(
-                        context,
-                        BillDetailsScreen(bill: bill),
-                      ),
+            const SizedBox(height: 20),
+            // Society Announcement Banner
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.blueSoft,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.campaign_outlined,
+                      color: AppColors.navy,
+                      size: 24,
                     ),
                   ),
-                ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Upcoming Society Meeting',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.navy,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${AppFormatters.formatDate(DateTime(DateTime.now().year, DateTime.now().month + 1, 15))} at 10:30 AM in Clubhouse.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
             const SizedBox(height: 20),
+            // _SectionHeader(
+            //   title: 'Recent Bills',
+            //   action: 'View All',
+            //   onTap: () => onTabChange(1),
+            // ),
+            // const SizedBox(height: 8),
+            // if (state.billsError != null)
+            //   FinanceErrorState(
+            //     error: state.billsError!,
+            //     onRetry: state.retryBills,
+            //   )
+            // else if (recentBills.isEmpty)
+            //   EmptyStateView(
+            //     icon: Icons.receipt_long_outlined,
+            //     title: 'No Bills Found',
+            //     message: isShopOwnerOnly
+            //         ? 'Bills for your shops will appear here when issued.'
+            //         : 'Bills for your flat will appear here when issued.',
+            //   )
+            // else
+            //   for (final bill in recentBills.take(3))
+            //     _RecentBillTile(
+            //       bill: bill,
+            //       pending: pendingBillIds.contains(bill.id),
+            //       onTap: () => Navigator.of(context).push(
+            //         MaterialPageRoute<void>(
+            //           builder: (_) => withResidentFinance(
+            //             context,
+            //             BillDetailsScreen(bill: bill),
+            //           ),
+            //         ),
+            //       ),
+            //     ),
+            // const SizedBox(height: 20),
             _SectionHeader(
               title: 'Recent Payments',
               action: 'View All',
@@ -384,14 +435,35 @@ class _OutstandingCard extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: const TextStyle(
-            color: Colors.white70,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.6,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.6,
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                amount > 0 ? 'Payment Due' : 'All Clear',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 8),
         Text(
@@ -418,7 +490,7 @@ class _OutstandingCard extends StatelessWidget {
               Expanded(
                 child: ElevatedButton(
                   onPressed: onPay,
-                  child: const Text('Report Payment'),
+                  child: const Text('Pay Now'),
                 ),
               ),
             if (onPay != null) const SizedBox(width: 10),
@@ -438,15 +510,9 @@ class _OutstandingCard extends StatelessWidget {
 }
 
 class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({
-    required this.paidAmount,
-    required this.pendingAmount,
-    required this.pendingCount,
-  });
+  const _SummaryCard({required this.summary});
 
-  final double paidAmount;
-  final double pendingAmount;
-  final int pendingCount;
+  final ResidentMaintenanceSummary summary;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -456,37 +522,38 @@ class _SummaryCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(14),
       border: Border.all(color: AppColors.border),
     ),
-    child: Row(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
-          child: _AmountSummary(
-            label: 'Paid',
-            amount: paidAmount,
-            color: AppColors.success,
-          ),
+        _MonthSummary(
+          label: 'Pending month',
+          value: summary.pendingBill?.billingPeriod ?? 'No pending bills',
+          color: summary.pendingBill == null
+              ? AppColors.success
+              : AppColors.blue,
         ),
-        Container(width: 1, height: 42, color: AppColors.border),
-        Expanded(
-          child: _AmountSummary(
-            label: 'Pending verification ($pendingCount)',
-            amount: pendingAmount,
-            color: AppColors.blue,
-          ),
+        const Divider(height: 24),
+        _MonthSummary(
+          label: 'Paid up to',
+          value: summary.paidUpToBill?.billingPeriod ?? 'No paid months',
+          color: summary.paidUpToBill == null
+              ? AppColors.textSecondary
+              : AppColors.success,
         ),
       ],
     ),
   );
 }
 
-class _AmountSummary extends StatelessWidget {
-  const _AmountSummary({
+class _MonthSummary extends StatelessWidget {
+  const _MonthSummary({
     required this.label,
-    required this.amount,
+    required this.value,
     required this.color,
   });
 
   final String label;
-  final double amount;
+  final String value;
   final Color color;
 
   @override
@@ -495,34 +562,108 @@ class _AmountSummary extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(color: AppColors.textSecondary)),
+        Text(
+          label,
+          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+        ),
         const SizedBox(height: 4),
         Text(
-          AppFormatters.formatCurrency(amount),
-          style: TextStyle(color: color, fontWeight: FontWeight.w700),
+          value,
+          style: TextStyle(
+            color: color,
+            fontWeight: FontWeight.w700,
+            fontSize: 16,
+          ),
         ),
       ],
     ),
   );
 }
 
+// class _QuickAction extends StatelessWidget {
+//   const _QuickAction({
+//     required this.icon,
+//     required this.label,
+//     required this.onTap,
+//   });
+
+//   final IconData icon;
+//   final String label;
+//   final VoidCallback onTap;
+
+//   @override
+//   Widget build(BuildContext context) => ActionChip(
+//     avatar: Icon(icon, size: 18, color: AppColors.blue),
+//     label: Text(label),
+//     onPressed: onTap,
+//     backgroundColor: AppColors.surface,
+//     side: const BorderSide(color: AppColors.border),
+//     labelStyle: const TextStyle(
+//       color: AppColors.textPrimary,
+//       fontWeight: FontWeight.w600,
+//       fontSize: 12,
+//     ),
+//   );
+// }
+
 class _QuickAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
   const _QuickAction({
     required this.icon,
     required this.label,
     required this.onTap,
   });
 
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
   @override
-  Widget build(BuildContext context) => ActionChip(
-    avatar: Icon(icon, size: 18, color: AppColors.blue),
-    label: Text(label),
-    onPressed: onTap,
-  );
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          height: 110, // Same height for every box
+          padding: const EdgeInsets.symmetric(
+            vertical: 14,
+            horizontal: 8,
+          ),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.max,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppColors.blueSoft,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(icon, color: AppColors.navy, size: 20),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.navy,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _SectionHeader extends StatelessWidget {
@@ -566,7 +707,9 @@ class _RecentBillTile extends StatelessWidget {
     margin: const EdgeInsets.only(bottom: 8),
     child: ListTile(
       leading: Icon(
-        bill.isShopBill ? Icons.storefront_outlined : Icons.receipt_long_outlined,
+        bill.isShopBill
+            ? Icons.storefront_outlined
+            : Icons.receipt_long_outlined,
         color: AppColors.blue,
       ),
       title: Text('${bill.billNumber} · ${bill.billingPeriod}'),
@@ -660,9 +803,7 @@ List<ShopDashboardCard> _resolveShopCards({
               (sum, bill) => sum + bill.totalAmount,
             ),
             outstandingAmount: outstanding,
-            overdueCount: shopBills
-                .where((b) => b.status == 'overdue')
-                .length,
+            overdueCount: shopBills.where((b) => b.status == 'overdue').length,
             overdueAmount: shopBills
                 .where((b) => b.status == 'overdue')
                 .fold<double>(0, (sum, b) => sum + b.totalAmount),
@@ -734,13 +875,13 @@ class _ShopMaintenanceCard extends StatelessWidget {
     final hasPending =
         activeBill != null && pendingBillIds.contains(activeBill.id);
     final canPay =
-        payableBill != null &&
-        !pendingBillIds.contains(payableBill.id);
+        payableBill != null && !pendingBillIds.contains(payableBill.id);
     final billToPay = canPay ? payableBill : null;
 
     final shop = card.shop;
 
-    final displayAmount = activeBill?.totalAmount ?? card.summary.outstandingAmount;
+    final displayAmount =
+        activeBill?.totalAmount ?? card.summary.outstandingAmount;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
