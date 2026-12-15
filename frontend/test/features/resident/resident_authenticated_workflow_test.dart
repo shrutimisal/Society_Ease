@@ -59,6 +59,9 @@ void main() {
     expect(find.byType(ResidentShell), findsOneWidget);
     expect(find.text('Resident User'), findsOneWidget);
     expect(find.text('Flat A-101 · 1BHK · 610 sq.ft'), findsOneWidget);
+    expect(find.text('Pending month'), findsOneWidget);
+    expect(find.text('November 2026'), findsOneWidget);
+    expect(find.text('No paid months'), findsOneWidget);
     expect(find.text('₹2,500'), findsAtLeastNWidgets(1));
     expect(find.text('Fake Payment'), findsNothing);
     expect(find.text('Upcoming Society Meeting'), findsNothing);

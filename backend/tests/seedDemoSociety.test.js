@@ -17,10 +17,6 @@ const Payment = require('../src/modules/payments/payment.model');
 const Receipt = require('../src/modules/receipts/receipt.model');
 const AuditLog = require('../src/modules/audit/auditLog.model');
 const {
-  ACTIVATION_CODE_PATTERN,
-  activationCodesMatch,
-} = require('../src/modules/societies/activationCode.utils');
-const {
   normalizeMembershipRoles,
 } = require('../src/modules/memberships/membership.roles');
 
@@ -32,7 +28,13 @@ const {
   BILLING_YEAR,
   SEED_MODELS,
   demoConfig,
+  legacyResidentialConfig,
+  legacyShopMaintenanceConfig,
+  legacyPaidFlatNumbers,
   flatSpecs,
+  shopSpecs,
+  shopOwnerSpecs,
+  demoShopMaintenanceConfig,
   paymentSpecs,
   expectedReceiptSpecs,
   loadCliEnvironment,
@@ -247,6 +249,101 @@ const createInMemorySeederStore = () => {
   return { collections, attachMocks };
 };
 
+const seedLegacyResidentialState = async (store, plan) => {
+  const toRaw = (doc) => doc.toObject({ transform: false });
+  const society = toRaw(plan.society);
+  society.totalShops = 0;
+  society.maintenanceConfig = { ...legacyResidentialConfig };
+  society.shopMaintenanceConfig = { ...legacyShopMaintenanceConfig };
+  store.collections.societies.set(String(society._id), society);
+
+  for (const doc of plan.users) {
+    const raw = toRaw(doc);
+    store.collections.users.set(String(raw._id), raw);
+  }
+  for (const doc of plan.flats) {
+    const raw = toRaw(doc);
+    store.collections.flats.set(String(raw._id), raw);
+  }
+  for (const doc of plan.memberships) {
+    const raw = toRaw(doc);
+    store.collections.memberships.set(String(raw._id), raw);
+  }
+
+  const flatBillByNumber = new Map(
+    plan.bills
+      .filter((bill) => bill.unitType === 'flat')
+      .map((bill) => [bill.flat.toString(), toRaw(bill)])
+  );
+  for (let index = 0; index < flatSpecs.length; index += 1) {
+    const spec = flatSpecs[index];
+    const profile = toRaw(plan.profiles[index]);
+    const flatId = flatSpecs[index] && plan.flats[index]._id;
+    profile.user = null;
+    profile.status = 'eligible';
+    if (legacyPaidFlatNumbers.includes(spec.flatNumber)) {
+      const userId = new mongoose.Types.ObjectId();
+      const user = {
+        _id: userId,
+        fullName: spec.residentName,
+        username: profile.username,
+        email: profile.contactEmail,
+        phone: profile.contactPhone,
+        passwordHash: 'test-only-placeholder',
+        isActive: true,
+      };
+      store.collections.users.set(String(userId), user);
+      profile.user = userId;
+      profile.status = 'active';
+      profile.activatedAt = new Date('2026-12-06T00:00:00.000Z');
+      const membership = new Membership({
+        _id: new mongoose.Types.ObjectId(),
+        user: userId,
+        society: society._id,
+        flat: flatId,
+        role: spec.role,
+        roles: normalizeMembershipRoles(spec.role, [spec.role]),
+        status: 'active',
+        activatedAt: new Date('2026-12-06T00:00:00.000Z'),
+      });
+      store.collections.memberships.set(String(membership._id), toRaw(membership));
+    }
+    store.collections.residentProfiles.set(String(profile._id), profile);
+
+    const bill = flatBillByNumber.get(String(flatId));
+    bill.status = legacyPaidFlatNumbers.includes(spec.flatNumber) ? 'paid' : 'overdue';
+    store.collections.bills.set(String(bill._id), bill);
+  }
+
+  const legacyBillsByFlat = new Map(
+    flatSpecs
+      .filter((spec) => legacyPaidFlatNumbers.includes(spec.flatNumber))
+      .map((spec) => [spec.flatNumber, flatBillByNumber.get(String(plan.flats[flatSpecs.indexOf(spec)]._id))])
+  );
+  for (const flatNumber of legacyPaidFlatNumbers) {
+    const bill = legacyBillsByFlat.get(flatNumber);
+    const paymentId = new mongoose.Types.ObjectId();
+    store.collections.payments.set(String(paymentId), {
+      _id: paymentId,
+      society: society._id,
+      unitType: 'flat',
+      status: 'completed',
+      bill: bill._id,
+    });
+    const chargeTypes = flatNumber === '102' ? ['maintenance', 'parking'] : ['maintenance'];
+    for (const chargeType of chargeTypes) {
+      const receiptId = new mongoose.Types.ObjectId();
+      store.collections.receipts.set(String(receiptId), {
+        _id: receiptId,
+        society: society._id,
+        unitType: 'flat',
+        bill: bill._id,
+        chargeType,
+      });
+    }
+  }
+};
+
 describe('[Unit] Demo society seeder for test1', () => {
   afterEach(() => {
     mock.restoreAll();
@@ -357,6 +454,13 @@ describe('[Unit] Demo society seeder for test1', () => {
     }
 
     assert.strictEqual(plan.flats.length, 12);
+    assert.strictEqual(plan.shops.length, 3);
+    assert.strictEqual(plan.shopProfiles.length, 2);
+    assert.strictEqual(plan.society.totalShops, 3);
+    assert.deepStrictEqual(
+      plan.society.shopMaintenanceConfig.toObject(),
+      demoShopMaintenanceConfig,
+    );
     for (const flat of plan.flats) {
       const obj = flat.toObject();
       assert.strictEqual(Object.hasOwn(obj, 'maintenanceRateOverride'), false);
@@ -375,9 +479,10 @@ describe('[Unit] Demo society seeder for test1', () => {
     assert.ok(plan.profiles.every((p) => p.status === 'eligible' && p.user === null));
 
     // Maintenance math by BHK & parking only when parkingNumber exists
-    assert.strictEqual(plan.bills.length, 12);
+    assert.strictEqual(plan.bills.length, 15);
+    const flatBills = plan.bills.filter((bill) => bill.unitType === 'flat');
     const byFlatNumber = new Map(
-      flatSpecs.map((spec, idx) => [spec.flatNumber, plan.bills[idx]])
+      flatSpecs.map((spec, idx) => [spec.flatNumber, flatBills[idx]])
     );
     const flat101Bill = byFlatNumber.get('101');
     assert.strictEqual(flat101Bill.unitType, 'flat');
@@ -397,6 +502,27 @@ describe('[Unit] Demo society seeder for test1', () => {
     assert.strictEqual(snapshot.rates.maintenancePerSqFt, undefined);
     assert.strictEqual(snapshot.flatMaintenanceOverrideApplied, undefined);
     assert.strictEqual(snapshot.flatParkingOverrideApplied, undefined);
+
+    const shopBills = plan.bills.filter((bill) => bill.unitType === 'shop');
+    assert.strictEqual(shopBills.length, shopSpecs.length);
+    assert.ok(shopBills.every((bill) => bill.flat === null));
+    assert.ok(shopBills.every((bill) => bill.shop != null));
+    assert.ok(
+      shopBills.every(
+        (bill) => bill.totalAmount === demoShopMaintenanceConfig.fixedMonthlyAmount
+      )
+    );
+    assert.ok(
+      shopBills.every(
+        (bill) =>
+          bill.billingCalculationSnapshot.rates.maintenanceMethod ===
+          'fixed_per_shop'
+      )
+    );
+    assert.deepStrictEqual(
+      plan.shopProfiles.map((profile) => profile.shops.length).sort(),
+      shopOwnerSpecs.map((owner) => owner.shopNumbers.length).sort(),
+    );
   });
 
   test('refuses execution if test1 collections or indexes have not been initialized', async () => {
@@ -449,21 +575,22 @@ describe('[Unit] Demo society seeder for test1', () => {
     );
     const stage1Output = outputs[1];
     assert.strictEqual(stage1Output.mode, 'execute');
-    assert.match(stage1Output.activationCode, ACTIVATION_CODE_PATTERN);
+    assert.strictEqual(stage1Output.activationCode, undefined);
+    assert.strictEqual(stage1Output.users[0].password, undefined);
+    assert.strictEqual(stage1Output.society.activationCodeHashStored, undefined);
     assert.strictEqual(store.collections.societies.size, 1);
     assert.strictEqual(store.collections.flats.size, 12);
+    assert.strictEqual(store.collections.shops.size, 3);
+    assert.strictEqual(store.collections.shopProfiles.size, 2);
     assert.strictEqual(store.collections.residentProfiles.size, 12);
     assert.strictEqual(store.collections.users.size, 1);
     assert.strictEqual(store.collections.memberships.size, 1);
-    assert.strictEqual(store.collections.bills.size, 12);
+    assert.strictEqual(store.collections.bills.size, 15);
     assert.strictEqual(store.collections.payments.size, 0);
     assert.strictEqual(store.collections.receipts.size, 0);
 
     const savedSociety = [...store.collections.societies.values()][0];
-    assert.strictEqual(
-      activationCodesMatch(stage1Output.activationCode, savedSociety.activationCodeHash),
-      true
-    );
+    assert.match(savedSociety.activationCodeHash, /^[a-f0-9]{64}$/);
 
     // 3. Re-running Stage 1 before residents activate is a safe no-op with zero duplicates
     await run(
@@ -471,7 +598,9 @@ describe('[Unit] Demo society seeder for test1', () => {
       deps
     );
     assert.strictEqual(outputs[2].mode, 'already-seeded-no-op');
-    assert.strictEqual(store.collections.bills.size, 12);
+    assert.strictEqual(store.collections.shops.size, 3);
+    assert.strictEqual(store.collections.shopProfiles.size, 2);
+    assert.strictEqual(store.collections.bills.size, 15);
     assert.strictEqual(store.collections.payments.size, 0);
 
     // 4. Simulate activation of all 12 residents through the shared code workflow
@@ -541,7 +670,7 @@ describe('[Unit] Demo society seeder for test1', () => {
     store.collections.bills.delete(firstBillKey);
     await assert.rejects(
       () => run(['--dry-run'], deps),
-      /unexpected flats, resident profiles or bills/
+      /unexpected shops, ShopProfiles, flats or bills/
     );
     store.collections.bills.set(firstBillKey, removedBill);
   });
@@ -620,7 +749,7 @@ describe('[Unit] Demo society seeder for test1', () => {
       isActive: true,
     });
     await assert.rejects(() => run(['--dry-run'], deps), /unexpected shop/i);
-    store.collections.shops.clear();
+    store.collections.shops.delete(String(shopId));
 
     // Activate all 12 residents, then simulate mid-Stage-2 failure on Receipt save
     for (const profileRaw of store.collections.residentProfiles.values()) {
@@ -669,5 +798,244 @@ describe('[Unit] Demo society seeder for test1', () => {
     assert.strictEqual(store.collections.receipts.size, 0);
     assert.strictEqual(store.collections.auditLogs.size, 0);
     assert.ok([...store.collections.bills.values()].every((b) => b.status === 'overdue'));
+  });
+
+  test('recognizes the exact legacy residential state and reports the Shop-extension dry-run without writes', async () => {
+    const store = createInMemorySeederStore();
+    const db = store.attachMocks();
+    const plan = await buildPlan({ activationCodeHash: 'a'.repeat(64) });
+    await seedLegacyResidentialState(store, plan);
+    const outputs = [];
+
+    await run(['--dry-run'], {
+      env: createEnv(),
+      connect: async () => {},
+      disconnect: async () => {},
+      getConnection: () => ({ name: 'test1', db }),
+      output: (text) => outputs.push(JSON.parse(text)),
+    });
+
+    assert.strictEqual(outputs.length, 1);
+    assert.strictEqual(outputs[0].mode, 'shop-extension-dry-run-no-writes');
+    assert.deepStrictEqual(outputs[0].shopExtension.additions, {
+      shops: 3,
+      shopProfiles: 2,
+      shopBills: 3,
+    });
+    assert.deepStrictEqual(outputs[0].shopExtension.preservedRecordCounts, {
+      societies: 1,
+      users: 4,
+      flats: 12,
+      residentProfiles: 12,
+      memberships: 4,
+      residentialBills: 12,
+      payments: 3,
+      receipts: 4,
+    });
+    assert.deepStrictEqual(outputs[0].existingRecords, {
+      societies: 1,
+      users: 4,
+      flats: 12,
+      shops: 0,
+      memberships: 4,
+      residentProfiles: 12,
+      shopProfiles: 0,
+      bills: 12,
+      residentialBills: 12,
+      shopBills: 0,
+      payments: 3,
+      receipts: 4,
+    });
+    assert.deepStrictEqual(outputs[0].plannedAdditions, {
+      societies: 0,
+      users: 0,
+      flats: 0,
+      shops: 3,
+      memberships: 0,
+      residentProfiles: 0,
+      shopProfiles: 2,
+      bills: 3,
+      residentialBills: 0,
+      shopBills: 3,
+      payments: 0,
+      receipts: 0,
+    });
+    assert.deepStrictEqual(outputs[0].projectedRecords, {
+      societies: 1,
+      users: 4,
+      flats: 12,
+      shops: 3,
+      memberships: 4,
+      residentProfiles: 12,
+      shopProfiles: 2,
+      bills: 15,
+      residentialBills: 12,
+      shopBills: 3,
+      payments: 3,
+      receipts: 4,
+    });
+    assert.deepStrictEqual(
+      Object.fromEntries(outputs[0].billingCycle.existingResidentialBills.map((bill) => [bill.flat, bill.status])),
+      {
+        '101': 'paid',
+        '102': 'paid',
+        '103': 'paid',
+        '104': 'overdue',
+        '201': 'overdue',
+        '202': 'overdue',
+        '203': 'overdue',
+        '204': 'overdue',
+        '301': 'overdue',
+        '302': 'overdue',
+        '303': 'overdue',
+        '304': 'overdue',
+      }
+    );
+    assert.strictEqual(outputs[0].billingCycle.existingShopBills.length, 0);
+    assert.strictEqual(outputs[0].billingCycle.plannedResidentialBills.length, 0);
+    assert.strictEqual(outputs[0].billingCycle.plannedShopBills.length, 3);
+    assert.ok(outputs[0].billingCycle.plannedShopBills.every((bill) => bill.unitType === 'shop'));
+    assert.strictEqual(outputs[0].password, undefined);
+    assert.strictEqual(outputs[0].activationCode, undefined);
+    assert.strictEqual(outputs[0].activationCodeHash, undefined);
+    assert.strictEqual(JSON.stringify(outputs[0]).includes('Demo@SocEase2026!'), false);
+    assert.strictEqual(outputs[0].paymentsAndReceipts.alreadyPreserved, true);
+    assert.strictEqual(store.collections.shops.size, 0);
+    assert.strictEqual(store.collections.shopProfiles.size, 0);
+    assert.strictEqual(store.collections.bills.size, 12);
+    assert.strictEqual(store.collections.payments.size, 3);
+    assert.strictEqual(store.collections.receipts.size, 4);
+  });
+
+  test('extends the legacy state transactionally while preserving residential records and payment history', async () => {
+    const store = createInMemorySeederStore();
+    const db = store.attachMocks();
+    const plan = await buildPlan({ activationCodeHash: 'a'.repeat(64) });
+    await seedLegacyResidentialState(store, plan);
+    const preserved = ['flats', 'residentProfiles', 'memberships', 'bills', 'payments', 'receipts']
+      .reduce((snapshot, bucket) => {
+        const entries = bucket === 'bills'
+          ? [...store.collections[bucket].entries()].filter(([, bill]) => bill.unitType === 'flat')
+          : [...store.collections[bucket].entries()];
+        snapshot[bucket] = JSON.stringify(entries);
+        return snapshot;
+      }, {});
+
+    await run(['--execute', '--confirm-code', 'SEDMO', '--confirm-database', 'test1'], {
+      env: createEnv(),
+      connect: async () => {},
+      disconnect: async () => {},
+      getConnection: () => ({ name: 'test1', db }),
+      output: () => {},
+    });
+
+    assert.strictEqual(store.collections.shops.size, 3);
+    assert.strictEqual(store.collections.shopProfiles.size, 2);
+    assert.strictEqual(store.collections.bills.size, 15);
+    assert.strictEqual(store.collections.payments.size, 3);
+    assert.strictEqual(store.collections.receipts.size, 4);
+    const society = [...store.collections.societies.values()][0];
+    assert.strictEqual(society.totalShops, 3);
+    assert.deepStrictEqual(society.maintenanceConfig, legacyResidentialConfig);
+    assert.deepStrictEqual(society.shopMaintenanceConfig, demoShopMaintenanceConfig);
+    for (const bucket of Object.keys(preserved)) {
+      const entries = bucket === 'bills'
+        ? [...store.collections[bucket].entries()].filter(([, bill]) => bill.unitType === 'flat')
+        : [...store.collections[bucket].entries()];
+      assert.strictEqual(
+        JSON.stringify(entries),
+        preserved[bucket],
+        `${bucket} was changed during Shop extension`
+      );
+    }
+  });
+
+  test('prevents duplicate Shop-extension writes on retry', async () => {
+    const store = createInMemorySeederStore();
+    const db = store.attachMocks();
+    const plan = await buildPlan({ activationCodeHash: 'a'.repeat(64) });
+    await seedLegacyResidentialState(store, plan);
+    const outputs = [];
+    const deps = {
+      env: createEnv(),
+      connect: async () => {},
+      disconnect: async () => {},
+      getConnection: () => ({ name: 'test1', db }),
+      output: (text) => outputs.push(JSON.parse(text)),
+    };
+
+    await run(['--execute', '--confirm-code', 'SEDMO', '--confirm-database', 'test1'], deps);
+    await run(['--execute', '--confirm-code', 'SEDMO', '--confirm-database', 'test1'], deps);
+
+    assert.strictEqual(outputs[1].mode, 'already-seeded-no-op');
+    assert.strictEqual(store.collections.shops.size, 3);
+    assert.strictEqual(store.collections.shopProfiles.size, 2);
+    assert.strictEqual(store.collections.bills.size, 15);
+  });
+
+  test('rolls back the complete Shop extension when a Shop write fails', async () => {
+    const store = createInMemorySeederStore();
+    const initialDb = store.attachMocks();
+    const plan = await buildPlan({ activationCodeHash: 'a'.repeat(64) });
+    await seedLegacyResidentialState(store, plan);
+    const residentialBefore = {
+      society: JSON.stringify([...store.collections.societies.entries()]),
+      bills: JSON.stringify([...store.collections.bills.entries()]),
+      payments: JSON.stringify([...store.collections.payments.entries()]),
+      receipts: JSON.stringify([...store.collections.receipts.entries()]),
+    };
+
+    mock.restoreAll();
+    const db = store.attachMocks({
+      db: initialDb,
+      failOnSave(modelName) {
+        if (modelName === 'ShopProfile') throw new Error('Simulated Shop extension failure');
+      },
+    });
+    await assert.rejects(
+      () => run(['--execute', '--confirm-code', 'SEDMO', '--confirm-database', 'test1'], {
+        env: createEnv(),
+        connect: async () => {},
+        disconnect: async () => {},
+        getConnection: () => ({ name: 'test1', db }),
+        output: () => {},
+      }),
+      /Simulated Shop extension failure/
+    );
+    assert.strictEqual(store.collections.shops.size, 0);
+    assert.strictEqual(store.collections.shopProfiles.size, 0);
+    assert.strictEqual(store.collections.bills.size, 12);
+    assert.strictEqual(JSON.stringify([...store.collections.societies.entries()]), residentialBefore.society);
+    assert.strictEqual(JSON.stringify([...store.collections.bills.entries()]), residentialBefore.bills);
+    assert.strictEqual(JSON.stringify([...store.collections.payments.entries()]), residentialBefore.payments);
+    assert.strictEqual(JSON.stringify([...store.collections.receipts.entries()]), residentialBefore.receipts);
+  });
+
+  test('rejects unexpected Shop data instead of treating an incomplete database as legacy', async () => {
+    const store = createInMemorySeederStore();
+    const db = store.attachMocks();
+    const plan = await buildPlan({ activationCodeHash: 'a'.repeat(64) });
+    await seedLegacyResidentialState(store, plan);
+    const strayId = new mongoose.Types.ObjectId();
+    store.collections.shops.set(String(strayId), {
+      _id: strayId,
+      society: plan.society._id,
+      shopNumber: 'STRAY',
+      shopName: 'Unexpected Shop',
+      isActive: true,
+    });
+
+    await assert.rejects(
+      () => run(['--dry-run'], {
+        env: createEnv(),
+        connect: async () => {},
+        disconnect: async () => {},
+        getConnection: () => ({ name: 'test1', db }),
+        output: () => {},
+      }),
+      /not the recognized legacy residential seed/
+    );
+    assert.strictEqual(store.collections.shopProfiles.size, 0);
+    assert.strictEqual(store.collections.bills.size, 12);
   });
 });

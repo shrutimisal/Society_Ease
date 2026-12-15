@@ -254,6 +254,61 @@ void main() {
       expect(controller.receiptsError, isA<StateError>());
     },
   );
+
+  test('paid up to stops at the first unpaid maintenance month', () {
+    final summary = ResidentMaintenanceSummary.fromRecords(
+      bills: [
+        _maintenanceBill('jan', 1, 2027, 'paid'),
+        _maintenanceBill('feb', 2, 2027, 'paid'),
+        _maintenanceBill('mar', 3, 2027, 'unpaid'),
+        _maintenanceBill('apr', 4, 2027, 'paid'),
+      ],
+    );
+
+    expect(summary.paidUpToBill?.billingPeriod, 'February 2027');
+    expect(summary.pendingBill?.billingPeriod, 'March 2027');
+  });
+
+  test('pending month is the earliest unpaid month when there are gaps', () {
+    final summary = ResidentMaintenanceSummary.fromRecords(
+      bills: [
+        _maintenanceBill('jan', 1, 2027, 'paid'),
+        _maintenanceBill('mar', 3, 2027, 'unpaid'),
+        _maintenanceBill('feb', 2, 2027, 'overdue'),
+        _maintenanceBill('apr', 4, 2027, 'paid'),
+      ],
+    );
+
+    expect(summary.paidUpToBill?.billingPeriod, 'January 2027');
+    expect(summary.pendingBill?.billingPeriod, 'February 2027');
+  });
+
+  test('pending verification prevents a paid month from counting', () {
+    final summary = ResidentMaintenanceSummary.fromRecords(
+      bills: [
+        _maintenanceBill('jan', 1, 2027, 'paid'),
+        _maintenanceBill('feb', 2, 2027, 'paid'),
+      ],
+      payments: [
+        _maintenancePayment('pending-payment', 'jan', 'pending_verification'),
+      ],
+    );
+
+    expect(summary.paidUpToBill, isNull);
+    expect(summary.pendingBill?.billingPeriod, 'January 2027');
+  });
+
+  test('all paid bills have no pending month and use the latest cycle', () {
+    final summary = ResidentMaintenanceSummary.fromRecords(
+      bills: [
+        _maintenanceBill('feb', 2, 2027, 'paid'),
+        _maintenanceBill('jan', 1, 2027, 'paid'),
+      ],
+    );
+
+    expect(summary.pendingBill, isNull);
+    expect(summary.paidUpToBill?.billingPeriod, 'February 2027');
+  });
 }
 
 SocietyMembership _membership(String flatId) => SocietyMembership(
@@ -300,3 +355,34 @@ FinancePayment _payment(String paymentId) => FinancePayment(
 );
 
 FinancePage<T> _page<T>() => FinancePage<T>(items: const [], total: 0);
+
+FinanceBill _maintenanceBill(
+  String id,
+  int billingMonth,
+  int billingYear,
+  String status,
+) => FinanceBill(
+  id: id,
+  societyId: 'society-1',
+  flatId: 'flat-1',
+  transactionCategory: 'residential',
+  billNumber: 'BILL-$id',
+  billingMonth: billingMonth,
+  billingYear: billingYear,
+  charges: const {'maintenance': 2500},
+  totalAmount: 2500,
+  dueDate: DateTime(billingYear, billingMonth + 1, 10),
+  status: status,
+);
+
+FinancePayment _maintenancePayment(String id, String billId, String status) =>
+    FinancePayment(
+      id: id,
+      societyId: 'society-1',
+      flatId: 'flat-1',
+      billId: billId,
+      paymentMethod: 'offline',
+      amount: 2500,
+      status: status,
+      createdAt: DateTime(2027, 2, 1),
+    );

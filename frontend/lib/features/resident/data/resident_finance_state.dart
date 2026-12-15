@@ -22,6 +22,51 @@ class ResidentFinanceData {
   final List<FinanceReceipt> receipts;
 }
 
+class ResidentMaintenanceSummary {
+  const ResidentMaintenanceSummary({this.paidUpToBill, this.pendingBill});
+
+  final FinanceBill? paidUpToBill;
+  final FinanceBill? pendingBill;
+
+  factory ResidentMaintenanceSummary.fromRecords({
+    required Iterable<FinanceBill> bills,
+    Iterable<FinancePayment> payments = const [],
+  }) {
+    final pendingPaymentBillIds = payments
+        .where((payment) => payment.status == 'pending_verification')
+        .map((payment) => payment.billId)
+        .toSet();
+    final maintenanceBills = bills.where((bill) => !bill.isShopBill).toList()
+      ..sort(_compareBillingCycles);
+
+    FinanceBill? paidUpToBill;
+    FinanceBill? pendingBill;
+    for (final bill in maintenanceBills) {
+      final fullyPaid =
+          bill.status.toLowerCase() == 'paid' &&
+          !pendingPaymentBillIds.contains(bill.id);
+      if (!fullyPaid) {
+        pendingBill = bill;
+        break;
+      }
+      paidUpToBill = bill;
+    }
+
+    return ResidentMaintenanceSummary(
+      paidUpToBill: paidUpToBill,
+      pendingBill: pendingBill,
+    );
+  }
+}
+
+int _compareBillingCycles(FinanceBill left, FinanceBill right) {
+  final yearComparison = left.billingYear.compareTo(right.billingYear);
+  if (yearComparison != 0) return yearComparison;
+  final monthComparison = left.billingMonth.compareTo(right.billingMonth);
+  if (monthComparison != 0) return monthComparison;
+  return left.dueDate.compareTo(right.dueDate);
+}
+
 class ResidentFinanceController extends ChangeNotifier {
   ResidentFinanceController({
     required FinanceRepository repository,
@@ -64,8 +109,8 @@ class ResidentFinanceController extends ChangeNotifier {
 
   String? get _listFlatIdFilter =>
       _activeRole == 'resident' && !_membership.hasShops
-          ? _membership.flatId
-          : null;
+      ? _membership.flatId
+      : null;
 
   ResidentFinanceData? get data {
     final dashboard = _dashboard;
@@ -93,9 +138,8 @@ class ResidentFinanceController extends ChangeNotifier {
   List<FinancePayment> get payments => _payments;
   List<FinanceReceipt> get receipts => _receipts;
 
-  List<FinanceBill> billsForShop(String shopId) => _bills
-      .where((bill) => bill.shopId == shopId)
-      .toList(growable: false);
+  List<FinanceBill> billsForShop(String shopId) =>
+      _bills.where((bill) => bill.shopId == shopId).toList(growable: false);
 
   bool _hasValidScope() =>
       (_activeRole == 'resident' &&

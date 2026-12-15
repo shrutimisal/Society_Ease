@@ -31,8 +31,18 @@ class _PaymentHistoryScreenState extends State<PaymentHistoryScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
+        // backgroundColor: AppColors.surface,
+        // title: const Text('Payment History'),
         backgroundColor: AppColors.surface,
-        title: const Text('Payment History'),
+        elevation: 0,
+        title: const Text(
+          'Payment History',
+          style: TextStyle(
+            color: AppColors.navy,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
       ),
       body: state.paymentsError != null
           ? FinanceErrorState(
@@ -45,21 +55,50 @@ class _PaymentHistoryScreenState extends State<PaymentHistoryScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(16),
                 children: [
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final filter in [
-                        'all',
-                        'completed',
-                        'pending',
-                        'rejected',
-                      ])
-                        ChoiceChip(
-                          label: Text(_filterLabel(filter)),
-                          selected: _filter == filter,
-                          onSelected: (_) => setState(() => _filter = filter),
-                        ),
-                    ],
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 0,
+                      vertical: 4,
+                    ),
+                    color: AppColors.surface,
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final filter in [
+                            'all',
+                            'completed',
+                            'pending',
+                            'rejected',
+                          ]) ...[
+                            ChoiceChip(
+                              label: Text(_filterLabel(filter)),
+                              selected: _filter == filter,
+                              onSelected: (_) =>
+                                  setState(() => _filter = filter),
+                              selectedColor: AppColors.navy,
+                              backgroundColor: AppColors.fieldFill,
+                              labelStyle: TextStyle(
+                                color: _filter == filter
+                                    ? Colors.white
+                                    : AppColors.textPrimary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(20),
+                                side: BorderSide(
+                                  color: _filter == filter
+                                      ? AppColors.navy
+                                      : AppColors.border,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   if (payments.isEmpty)
@@ -79,7 +118,7 @@ class _PaymentHistoryScreenState extends State<PaymentHistoryScreen> {
 }
 
 String _filterLabel(String value) => switch (value) {
-  'all' => 'All',
+  'all' => 'All Payments ',
   'pending' => 'Pending',
   'completed' => 'Completed',
   'rejected' => 'Rejected',
@@ -103,8 +142,13 @@ class _PaymentCard extends StatelessWidget {
     final displayDate = payment.status == 'completed'
         ? payment.verificationDate ?? payment.createdAt
         : payment.createdAt;
-    return Card(
+    return Container(
       margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -149,24 +193,55 @@ class _PaymentCard extends StatelessWidget {
                 style: const TextStyle(color: AppColors.error),
               ),
             ],
+            // if (receipt != null) ...[
+            //   const SizedBox(height: 8),
+            //   Align(
+            //     alignment: Alignment.centerRight,
+            //     child: TextButton.icon(
+            //       onPressed: () => Navigator.of(context).push(
+            //         MaterialPageRoute<void>(
+            //           builder: (_) => withResidentFinance(
+            //             context,
+            //             ReceiptDetailsScreen(receipt: receipt),
+            //           ),
+            //         ),
+            //       ),
+            //       icon: const Icon(Icons.receipt_long_outlined),
+            //       label: const Text('View receipt'),
+            //     ),
+            //   ),
+            // ],
             if (receipt != null) ...[
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => withResidentFinance(
-                        context,
-                        ReceiptDetailsScreen(receipt: receipt),
-                      ),
-                    ),
-                  ),
-                  icon: const Icon(Icons.receipt_long_outlined),
-                  label: const Text('View receipt'),
-                ),
-              ),
-            ],
+  const SizedBox(height: 12),
+  SizedBox(
+    width: double.infinity,
+    child: OutlinedButton.icon(
+      onPressed: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => withResidentFinance(
+            context,
+            ReceiptDetailsScreen(receipt: receipt),
+          ),
+        ),
+      ),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.navy,
+        side: const BorderSide(color: AppColors.border),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+        ),
+      ),
+      icon: const Icon(Icons.receipt, size: 16),
+      label: const Text(
+        'View Receipt',
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    ),
+  ),
+],
           ],
         ),
       ),
