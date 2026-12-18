@@ -6,12 +6,15 @@ import 'package:frontend/core/theme/app_theme.dart';
 import 'package:frontend/features/auth/data/auth_controller.dart';
 import 'package:frontend/features/auth/data/auth_provider.dart';
 import 'package:frontend/features/auth/data/auth_repository.dart';
+import 'package:frontend/features/auth/screens/auth_router.dart';
 import 'package:frontend/features/auth/screens/forgot_password_screen.dart';
 import 'package:frontend/features/auth/screens/login_screen.dart';
 import 'package:frontend/features/auth/screens/registration_screen.dart';
 import 'package:frontend/features/auth/screens/society_join_screen.dart';
 import 'package:frontend/features/auth/screens/splash_screen.dart';
 import 'package:frontend/features/auth/screens/welcome_screen.dart';
+import 'package:frontend/features/finance/data/finance_provider.dart';
+import 'package:frontend/features/finance/data/finance_repository.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -98,7 +101,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('splash opens welcome and the welcome screen opens login', (
+  testWidgets('splash screen renders session-restoration brand loader', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -108,29 +111,36 @@ void main() {
 
     expect(find.text('Society Ease'), findsOneWidget);
     expect(find.text('Your Society, Simplified.'), findsOneWidget);
-    expect(find.text('Welcome Back'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+  });
 
-    await tester.pump(SplashScreen.holdDuration);
+  testWidgets('auth router opens welcome when signed out and welcome opens login', (
+    tester,
+  ) async {
+    final auth = _TestAuth();
+    addTearDown(auth.dispose);
+
+    await tester.pumpWidget(
+      FinanceRepositoryProvider(
+        repository: FinanceRepository(apiClient: auth.apiClient),
+        child: AuthProvider(
+          controller: auth.controller,
+          child: MaterialApp(theme: AppTheme.light, home: const AuthRouter()),
+        ),
+      ),
+    );
+    await auth.controller.restoreSession();
     await tester.pumpAndSettle();
 
-    expect(find.text('Your Society, Simplified.'), findsNothing);
     expect(find.text('Welcome to Society Ease'), findsOneWidget);
     expect(find.text('Sign in'), findsOneWidget);
-    expect(find.text('Society Ease'), findsOneWidget);
+    expect(find.text('Explore demo roles'), findsNothing);
 
     await tester.ensureVisible(find.text('Sign in'));
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
     expect(find.text('Welcome Back'), findsOneWidget);
-  });
-
-  testWidgets('demo role selection is hidden unless explicitly enabled', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(theme: AppTheme.light, home: const WelcomeScreen()),
-    );
-    expect(find.text('Explore demo roles'), findsNothing);
+    expect(find.text('Demo Mode: Select Role directly'), findsNothing);
   });
 
   testWidgets('login requires assigned username and password', (tester) async {

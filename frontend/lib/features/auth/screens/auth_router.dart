@@ -17,7 +17,7 @@ class AuthRouter extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = AuthProvider.of(context);
     if (controller.isRestoring) {
-      return const SplashScreen(autoNavigate: false);
+      return const SplashScreen();
     }
     if (!controller.isAuthenticated) {
       return WelcomeScreen(
@@ -112,8 +112,7 @@ class _DashboardRolePicker extends StatelessWidget {
   }
 }
 
-/// Keeps authenticated users out of prototype screens until those screens
-/// consume live API data. The role switch remains available during this phase.
+/// Fallback gate for any membership role without an assigned mobile shell.
 class _AuthenticatedDashboardGate extends StatelessWidget {
   const _AuthenticatedDashboardGate({required this.membership});
 
@@ -170,9 +169,8 @@ class _AuthenticatedDashboardGate extends StatelessWidget {
                 const SizedBox(height: 12),
                 Text(
                   'This account is signed in to ${membership.societyName}. '
-                  'The original ${_roleName(membership.role).toLowerCase()} '
-                  'screens still use prototype sample data, so they are hidden '
-                  'until they are connected to authenticated society data.',
+                  'The selected ${_roleName(membership.role).toLowerCase()} '
+                  'role does not have a mobile dashboard view.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: AppColors.textSecondary,

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/constants/demo_mode.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/theme/app_colors.dart';
 import '../data/auth_provider.dart';
@@ -9,7 +8,6 @@ import '../widgets/auth_brand_header.dart';
 import '../widgets/primary_button.dart';
 import 'forgot_password_screen.dart';
 import 'registration_screen.dart';
-import 'role_selection_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -225,36 +223,6 @@ class _LoginScreenState extends State<LoginScreen> {
                                 style: const TextStyle(
                                   color: AppColors.error,
                                   fontSize: 13,
-                                ),
-                              ),
-                            ),
-                          ],
-                          if (DemoMode.enabled) ...[
-                            const SizedBox(height: 12),
-                            OutlinedButton.icon(
-                              onPressed: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => const RoleSelectionScreen(),
-                                  ),
-                                );
-                              },
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppColors.navy,
-                                side: const BorderSide(color: AppColors.border),
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 12,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                              icon: const Icon(Icons.swap_horiz, size: 18),
-                              label: const Text(
-                                'Demo Mode: Select Role directly',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
