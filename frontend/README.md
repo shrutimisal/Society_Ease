@@ -1,10 +1,10 @@
 # Society Ease Flutter app
 
-The app uses the authenticated backend by default. Login, session restoration,
-membership selection, flat directory, dashboards, maintenance configuration,
-bills, offline payment submission/verification and typed receipts use the
-society-scoped `/api/v1` API. Protected society data is never replaced with
-seeded demo data when the API is unavailable.
+The app starts through the authenticated `AuthRouter` flow backed by the
+society-scoped `/api/v1` API. Login, session restoration, membership and role
+selection, residential & commercial shop directories, dashboards, maintenance
+configuration, bills, offline payment submission/verification, Razorpay payments,
+and typed receipts all operate strictly against live authenticated backend data.
 
 ## Run with the Android emulator
 
@@ -27,18 +27,6 @@ Use HTTPS for release builds:
 ```sh
 flutter build apk --release --dart-define=API_BASE_URL=https://api.example.com/api/v1
 ```
-
-## Development demo mode
-
-The seeded Resident, Treasurer and Secretary prototype remains available in a
-debug build only when explicitly enabled:
-
-```sh
-flutter run --dart-define=ENABLE_DEMO_MODE=true
-```
-
-This mode uses in-memory sample records and is not authentication. It is not
-available in release builds.
 
 ## Payment and account limitations
 

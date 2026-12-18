@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/constants/demo_mode.dart';
 import '../../../core/theme/app_colors.dart';
 import '../widgets/auth_brand_header.dart';
 import '../widgets/primary_button.dart';
 import 'login_screen.dart';
 import 'registration_screen.dart';
-import 'role_selection_screen.dart';
 
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key, this.errorMessage, this.onRetry});
@@ -133,19 +131,6 @@ class WelcomeScreen extends StatelessWidget {
                         ),
                       ],
                       const SizedBox(height: 12),
-                      if (DemoMode.enabled)
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const RoleSelectionScreen(),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.swap_horiz),
-                          label: const Text('Explore demo roles'),
-                        ),
-                      const SizedBox(height: 8),
                       TextButton(
                         onPressed: () {
                           Navigator.of(context).push(
@@ -157,10 +142,8 @@ class WelcomeScreen extends StatelessWidget {
                         child: const Text('Create an account'),
                       ),
                       const SizedBox(height: 8),
-                      Text(
-                        DemoMode.enabled
-                            ? 'Demo role switching is enabled for development.'
-                            : 'Secure account access for your society.',
+                      const Text(
+                        'Secure account access for your society.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: AppColors.textSecondary,

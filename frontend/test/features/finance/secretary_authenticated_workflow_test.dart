@@ -23,7 +23,6 @@ import 'package:frontend/features/finance/screens/treasurer_bill_management_scre
 import 'package:frontend/features/finance/screens/treasurer_common.dart';
 import 'package:frontend/features/finance/screens/treasurer_profile_and_ledger_screens.dart';
 import 'package:frontend/features/resident/screens/resident_shell.dart';
-import 'package:frontend/features/secretary/screens/secretary_shell.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -67,7 +66,6 @@ void main() {
       expect(find.byType(FinanceRoleShell), findsOneWidget);
       expect(find.byType(SecretaryAuthenticatedShell), findsOneWidget);
       expect(find.byType(SecretaryAuthenticatedDashboard), findsOneWidget);
-      expect(find.byType(SecretaryShell), findsNothing);
       expect(find.byType(TreasurerAuthenticatedShell), findsNothing);
 
       expect(find.text('Secretary Portal'), findsOneWidget);

@@ -9,15 +9,13 @@ import 'package:frontend/features/auth/data/auth_controller.dart';
 import 'package:frontend/features/auth/data/auth_provider.dart';
 import 'package:frontend/features/auth/data/auth_repository.dart';
 import 'package:frontend/features/auth/screens/auth_router.dart';
-import 'package:frontend/features/auth/screens/role_selection_screen.dart';
-import 'package:frontend/data/society_provider.dart';
-import 'package:frontend/data/society_repository.dart';
+import 'package:frontend/features/auth/screens/welcome_screen.dart';
 import 'package:frontend/features/finance/data/finance_provider.dart';
 import 'package:frontend/features/finance/data/finance_repository.dart';
 import 'package:frontend/features/finance/screens/finance_role_shell.dart';
+import 'package:frontend/features/finance/screens/secretary_authenticated_shell.dart';
+import 'package:frontend/features/finance/screens/treasurer_authenticated_shell.dart';
 import 'package:frontend/features/resident/screens/resident_shell.dart';
-import 'package:frontend/features/secretary/screens/secretary_shell.dart';
-import 'package:frontend/features/treasurer/screens/treasurer_shell.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -80,8 +78,14 @@ void main() {
         find.byType(ResidentShell),
         role == 'resident' ? findsOneWidget : findsNothing,
       );
-      expect(find.byType(TreasurerShell), findsNothing);
-      expect(find.byType(SecretaryShell), findsNothing);
+      expect(
+        find.byType(TreasurerAuthenticatedShell),
+        role == 'treasurer' ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.byType(SecretaryAuthenticatedShell),
+        role == 'secretary' ? findsOneWidget : findsNothing,
+      );
     });
   }
 
@@ -139,8 +143,14 @@ void main() {
       }
       expect(storage.dashboardSelection, 'membership-1:${roles.last}');
       expect(find.byType(ResidentShell), findsNothing);
-      expect(find.byType(TreasurerShell), findsNothing);
-      expect(find.byType(SecretaryShell), findsNothing);
+      expect(
+        find.byType(TreasurerAuthenticatedShell),
+        roles.last == 'treasurer' ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.byType(SecretaryAuthenticatedShell),
+        roles.last == 'secretary' ? findsOneWidget : findsNothing,
+      );
     });
   }
 
@@ -172,7 +182,7 @@ void main() {
     expect(setup.controller.requiresDashboardRoleSelection, isFalse);
   });
 
-  testWidgets('demo role selection cannot run inside authenticated navigation', (
+  testWidgets('unauthenticated router opens welcome screen without demo mode', (
     tester,
   ) async {
     final storage = _MemorySessionStorage()..token = null;
@@ -185,23 +195,11 @@ void main() {
     addTearDown(setup.client.close);
 
     await setup.controller.logout();
-    final demoRepository = SocietyRepository();
-    addTearDown(demoRepository.dispose);
-    await tester.pumpWidget(
-      SocietyProvider(
-        repository: demoRepository,
-        child: AuthProvider(
-          controller: setup.controller,
-          child: MaterialApp(
-            theme: AppTheme.light,
-            home: const RoleSelectionScreen(),
-          ),
-        ),
-      ),
-    );
+    await tester.pumpWidget(_app(setup.controller, setup.client));
     await tester.pumpAndSettle();
 
-    expect(find.text('Demo Mode Unavailable'), findsOneWidget);
+    expect(find.byType(WelcomeScreen), findsOneWidget);
+    expect(find.text('Explore demo roles'), findsNothing);
     expect(find.text('Select Role (Prototype)'), findsNothing);
     expect(find.byType(ResidentShell), findsNothing);
   });
